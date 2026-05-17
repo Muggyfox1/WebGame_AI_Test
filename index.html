@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Web Game Scene</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="game-shell">
+    <header class="game-header">
+      <h1>Basic Scene Renderer</h1>
+      <p>Use arrow keys or WASD to move the character.</p>
+    </header>
+
+    <div class="game-area" id="gameArea">
+      <div class="scene">
+        <div class="player" id="player"></div>
+      </div>
+    </div>
+
+    <footer class="game-footer">
+      <p>Character position: <span id="positionDisplay">0, 0</span></p>
+    </footer>
+  </div>
+
+  <script src="script.js"></script>
+</body>
+</html>
