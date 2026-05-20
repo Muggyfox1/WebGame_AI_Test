@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Game Engine</title>
+    <style>
+        html, body {
+            height: 100%;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            font-family: Arial, sans-serif;
+            background: #eef4ff;
+            display: flex;
+            align-items: stretch;
+            justify-content: stretch;
+        }
+        .app-shell {
+            width: 100%;
+            min-height: 100vh;
+            background: #fff;
+            padding: 30px;
+            box-sizing: border-box;
+        }
+        h1 {
+            margin-top: 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="app-shell">
+        <h1>Game Engine</h1>
+        <p>Upload a JSON file with game data to load and run the engine.</p>
+
+        <label for="game-file" class="file-label">Select game data file</label>
+        <input id="game-file" type="file" accept="application/json" />
+
+        <div id="status"></div>
+    </div>
+
+    <script type="module">
+        import Engine from './engine.js';
+        import { logToElement } from '../shared/utilities.js';
+
+        const status = document.getElementById('status');
+        const fileInput = document.getElementById('game-file');
+        const engine = new Engine();
+
+        function showStatus(message) {
+            logToElement(status, message);
+        }
+
+        fileInput.addEventListener('change', async (event) => {
+            const file = event.target.files?.[0];
+            if (!file) {
+                showStatus('No file selected.');
+                return;
+            }
+
+            if (file.type !== 'application/json' && !file.name.endsWith('.json')) {
+                showStatus('Please select a valid .json file.');
+                return;
+            }
+
+            try {
+                const text = await file.text();
+                const data = JSON.parse(text);
+                engine.loadGameData(data);
+                engine.start();
+                showStatus(`Loaded ${file.name} and started the engine.`);
+            } catch (error) {
+                showStatus(`Failed to load game data: ${error.message}`);
+            }
+        });
+
+        showStatus('Ready to load game data.');
+    </script>
+</body>
+</html>

@@ -3,27 +3,62 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Web Game Scene</title>
-  <link rel="stylesheet" href="styles.css" />
+  <title>Game Editor / Engine Launcher</title>
+  <style>
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: Arial, sans-serif;
+      background: #f3f7ff;
+      color: #1f2937;
+    }
+    .launcher {
+      padding: 32px;
+      border-radius: 16px;
+      background: #ffffff;
+      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.12);
+      max-width: 520px;
+      width: 100%;
+      text-align: center;
+    }
+    .launcher h1 {
+      margin-top: 0;
+      margin-bottom: 16px;
+      font-size: 2rem;
+    }
+    .launcher p {
+      margin: 0 0 28px;
+      line-height: 1.6;
+      color: #4b5563;
+    }
+    .launcher a {
+      display: inline-block;
+      margin: 0 12px 12px;
+      padding: 14px 24px;
+      border-radius: 999px;
+      text-decoration: none;
+      font-weight: 600;
+      color: #ffffff;
+      background: #2563eb;
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
+    }
+    .launcher a:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 24px rgba(37, 99, 235, 0.18);
+    }
+  </style>
 </head>
 <body>
-  <div class="game-shell">
-    <header class="game-header">
-      <h1>Basic Scene Renderer</h1>
-      <p>Use arrow keys or WASD to move the character.</p>
-    </header>
-
-    <div class="game-area" id="gameArea">
-      <div class="scene">
-        <div class="player" id="player"></div>
-      </div>
+  <div class="launcher">
+    <h1>Game App Launcher</h1>
+    <p>Choose a module to open the editor or the engine. These pages are the entry points for the new app structure.</p>
+    <div>
+      <a href="editor/index.html">Open Editor</a>
+      <a href="engine/index.html">Open Engine</a>
     </div>
-
-    <footer class="game-footer">
-      <p>Character position: <span id="positionDisplay">0, 0</span></p>
-    </footer>
   </div>
-
-  <script src="script.js"></script>
 </body>
 </html>

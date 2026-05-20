@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Editor</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="editor-root">
+      <header class="tabs">
+        <button class="tab active" data-tab="scene">Scene</button>
+        <button class="tab" data-tab="assets">Assets</button>
+        <button class="tab" data-tab="settings">Settings</button>
+      </header>
+
+      <div class="layout">
+        <aside class="panel left">
+          <h3>Hierarchy</h3>
+          <div class="panel-body">Scene objects</div>
+        </aside>
+
+        <main class="main-area">
+          <div class="tab-content" id="scene">
+            <div class="toolbar">Scene tools go here</div>
+            <div class="canvas-placeholder">Main scene / canvas area</div>
+          </div>
+          <div class="tab-content hidden" id="assets">
+            <div class="panel-body">Assets list</div>
+          </div>
+          <div class="tab-content hidden" id="settings">
+            <div class="panel-body">Editor settings</div>
+          </div>
+        </main>
+
+        <aside class="panel right">
+          <h3>Inspector</h3>
+          <div class="panel-body">Select an object to inspect</div>
+        </aside>
+      </div>
+    </div>
+
+    <script type="module">
+      import Editor from "./editor.js";
+      import { logToElement } from "../shared/utilities.js";
+      import "./ui.js";
+
+      const statusEl = document.querySelector(".panel-body");
+      const editor = new Editor();
+      logToElement(statusEl, "Editor loaded.");
+      editor.openScene("default");
+    </script>
+  </body>
+</html>
