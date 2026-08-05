@@ -11,7 +11,7 @@ This project now includes two applications in one page:
 - Player movement using arrow keys or WASD.
 - Obstacle collision detection and a goal area.
 - A dedicated sample data module that can later be replaced by user-created data.
-- A simple loader for JSON files so custom data can be swapped in easily.
+- A simple loader for JSON files and pasted JSON text so custom data can be swapped in easily.
 - An editor workflow that can create a new tile-based level, preview it, and export its JSON.
 - Navigation links from the editor and engine pages back to the main launcher page.
 

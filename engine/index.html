@@ -74,6 +74,39 @@
             background: #eef4ff;
             border-radius: 10px;
         }
+        .json-input-panel {
+            margin-top: 16px;
+            padding: 16px;
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .json-input-panel label {
+            font-weight: 600;
+            color: #0f172a;
+        }
+        .json-input-panel textarea {
+            width: 100%;
+            border: 1px solid #cbd5e1;
+            border-radius: 8px;
+            padding: 10px;
+            font: inherit;
+            min-height: 140px;
+            resize: vertical;
+        }
+        .json-input-panel button {
+            align-self: flex-start;
+            border: 0;
+            border-radius: 999px;
+            padding: 10px 16px;
+            font-weight: 600;
+            cursor: pointer;
+            background: #2563eb;
+            color: #fff;
+        }
         .status-panel {
             margin-top: 16px;
             padding: 12px 16px;
@@ -110,6 +143,12 @@
             <canvas id="game-canvas"></canvas>
         </div>
 
+        <div class="json-input-panel">
+            <label for="json-input">Paste level JSON</label>
+            <textarea id="json-input" rows="10" placeholder="Paste level JSON here..."></textarea>
+            <button id="load-json-text" type="button">Load JSON text</button>
+        </div>
+
         <div id="status" class="status-panel"></div>
     </div>
 
@@ -122,6 +161,8 @@
         const status = document.getElementById('status');
         const fileInput = document.getElementById('game-file');
         const sampleButton = document.getElementById('load-sample');
+        const jsonTextButton = document.getElementById('load-json-text');
+        const jsonTextInput = document.getElementById('json-input');
         const engine = new Engine(canvas);
 
         function showStatus(message) {
@@ -158,6 +199,21 @@
         sampleButton.addEventListener('click', () => {
             const sample = getSampleGameData();
             loadScene(sample, `Loaded sample level "${sample.meta.name}".`);
+        });
+
+        jsonTextButton.addEventListener('click', () => {
+            const raw = jsonTextInput.value.trim();
+            if (!raw) {
+                showStatus('No JSON text provided.');
+                return;
+            }
+
+            try {
+                const data = JSON.parse(raw);
+                loadScene(data, 'Loaded level JSON from text input.');
+            } catch (error) {
+                showStatus(`Failed to parse JSON text: ${error.message}`);
+            }
         });
 
         const initialSample = getSampleGameData();
