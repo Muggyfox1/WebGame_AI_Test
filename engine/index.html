@@ -13,43 +13,121 @@
         body {
             font-family: Arial, sans-serif;
             background: #eef4ff;
-            display: flex;
-            align-items: stretch;
-            justify-content: stretch;
+            color: #0f172a;
         }
         .app-shell {
-            width: 100%;
             min-height: 100vh;
-            background: #fff;
-            padding: 30px;
+            background: #f8fafc;
+            padding: 28px 32px 40px;
             box-sizing: border-box;
         }
+        .engine-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            margin-bottom: 20px;
+        }
         h1 {
-            margin-top: 0;
+            margin: 0 0 8px;
+            font-size: 1.8rem;
+        }
+        p {
+            margin: 0;
+            color: #475569;
+            line-height: 1.5;
+        }
+        .controls {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .controls button,
+        .controls label {
+            border: 0;
+            border-radius: 999px;
+            padding: 10px 16px;
+            font-weight: 600;
+            cursor: pointer;
+            background: #2563eb;
+            color: #fff;
+        }
+        .controls input[type="file"] {
+            display: none;
+        }
+        .canvas-frame {
+            border-radius: 16px;
+            border: 1px solid #cbd5e1;
+            background: #fff;
+            padding: 20px;
+            box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+        }
+        canvas {
+            display: block;
+            max-width: 100%;
+            height: auto;
+            margin: 0 auto;
+            background: #eef4ff;
+            border-radius: 10px;
+        }
+        .status-panel {
+            margin-top: 16px;
+            padding: 12px 16px;
+            background: #fff;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            color: #334155;
+            min-height: 24px;
+        }
+        @media (max-width: 760px) {
+            .engine-header {
+                flex-direction: column;
+                align-items: flex-start;
+            }
         }
     </style>
 </head>
 <body>
     <div class="app-shell">
-        <h1>Game Engine</h1>
-        <p>Upload a JSON file with game data to load and run the engine.</p>
+        <header class="engine-header">
+            <div>
+                <h1>Sample Game Engine</h1>
+                <p>Use the sample scene below, or load a JSON file later to swap in custom game data.</p>
+            </div>
+            <div class="controls">
+                <label for="game-file">Load JSON</label>
+                <input id="game-file" type="file" accept="application/json" />
+                <button id="load-sample" type="button">Load sample data</button>
+            </div>
+        </header>
 
-        <label for="game-file" class="file-label">Select game data file</label>
-        <input id="game-file" type="file" accept="application/json" />
+        <div class="canvas-frame">
+            <canvas id="game-canvas"></canvas>
+        </div>
 
-        <div id="status"></div>
+        <div id="status" class="status-panel"></div>
     </div>
 
     <script type="module">
         import Engine from './engine.js';
+        import { getSampleGameData } from '../shared/sampleGameData.js';
         import { logToElement } from '../shared/utilities.js';
 
+        const canvas = document.getElementById('game-canvas');
         const status = document.getElementById('status');
         const fileInput = document.getElementById('game-file');
-        const engine = new Engine();
+        const sampleButton = document.getElementById('load-sample');
+        const engine = new Engine(canvas);
 
         function showStatus(message) {
             logToElement(status, message);
+        }
+
+        function loadScene(data, label) {
+            engine.loadGameData(data);
+            engine.start();
+            showStatus(label);
         }
 
         fileInput.addEventListener('change', async (event) => {
@@ -67,15 +145,19 @@
             try {
                 const text = await file.text();
                 const data = JSON.parse(text);
-                engine.loadGameData(data);
-                engine.start();
-                showStatus(`Loaded ${file.name} and started the engine.`);
+                loadScene(data, `Loaded ${file.name} and started the engine.`);
             } catch (error) {
                 showStatus(`Failed to load game data: ${error.message}`);
             }
         });
 
-        showStatus('Ready to load game data.');
+        sampleButton.addEventListener('click', () => {
+            const sample = getSampleGameData();
+            loadScene(sample, `Loaded sample level "${sample.meta.name}".`);
+        });
+
+        const initialSample = getSampleGameData();
+        loadScene(initialSample, `Loaded sample level "${initialSample.meta.name}".`);
     </script>
 </body>
 </html>
