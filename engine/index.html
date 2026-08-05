@@ -44,7 +44,8 @@
             flex-wrap: wrap;
         }
         .controls button,
-        .controls label {
+        .controls label,
+        .controls .nav-link {
             border: 0;
             border-radius: 999px;
             padding: 10px 16px;
@@ -52,6 +53,8 @@
             cursor: pointer;
             background: #2563eb;
             color: #fff;
+            text-decoration: none;
+            display: inline-block;
         }
         .controls input[type="file"] {
             display: none;
@@ -96,6 +99,7 @@
                 <p>Use the sample scene below, or load a JSON file later to swap in custom game data.</p>
             </div>
             <div class="controls">
+                <a href="../index.html" class="nav-link">Main Page</a>
                 <label for="game-file">Load JSON</label>
                 <input id="game-file" type="file" accept="application/json" />
                 <button id="load-sample" type="button">Load sample data</button>
