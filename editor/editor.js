@@ -112,6 +112,17 @@ export default class Editor {
     document.getElementById('redo-button')?.addEventListener('click', () => this.redo());
     document.getElementById('playtest-button')?.addEventListener('click', () => this.playtest());
     document.getElementById('scene-selector')?.addEventListener('change', (event) => this.switchScene(event.target.value));
+    document.getElementById('start-scene-selector')?.addEventListener('change', (event) => this.setStartScene(event.target.value));
+    document.getElementById('create-scene-button')?.addEventListener('click', () => this.createScene());
+    document.getElementById('duplicate-scene-button')?.addEventListener('click', () => this.duplicateScene());
+    document.getElementById('rename-scene-button')?.addEventListener('click', () => this.renameScene());
+    document.getElementById('delete-scene-button')?.addEventListener('click', () => this.deleteScene());
+    document.getElementById('entry-point-selector')?.addEventListener('change', (event) => this.selectEntryPoint(event.target.value));
+    document.getElementById('add-entry-point-button')?.addEventListener('click', () => this.addEntryPoint());
+    document.getElementById('apply-entry-point-button')?.addEventListener('click', () => this.applyEntryPoint());
+    document.getElementById('delete-entry-point-button')?.addEventListener('click', () => this.deleteEntryPoint());
+    document.getElementById('transition-scene-selector')?.addEventListener('change', () => this.populateTransitionEntrySelector());
+    document.getElementById('link-goal-button')?.addEventListener('click', () => this.linkGoalToScene());
     document.getElementById('object-selector')?.addEventListener('change', (event) => this.selectObjectFromControl(event.target.value));
     document.getElementById('property-form')?.addEventListener('submit', (event) => this.applySelectedProperties(event));
 
@@ -220,14 +231,335 @@ export default class Editor {
   populateSceneSelector() {
     const selector = document.getElementById('scene-selector');
     if (!selector || !this.currentProject) return;
-    selector.replaceChildren();
-    this.currentProject.scenes.forEach((scene) => {
+    this.populateSelect(selector, this.currentProject.scenes.map((scene) => [scene.id, scene.name]), this.currentSceneId);
+    this.populateSelect(
+      document.getElementById('start-scene-selector'),
+      this.currentProject.scenes.map((scene) => [scene.id, scene.name]),
+      this.currentProject.startSceneId
+    );
+    const scene = this.getCurrentScene();
+    const nameInput = document.getElementById('scene-name-input');
+    if (nameInput) nameInput.value = scene?.name || '';
+    this.populateEntryPointControls();
+    this.populateTransitionControls();
+  }
+
+  populateSelect(select, options, value) {
+    if (!select) return;
+    select.replaceChildren();
+    options.forEach(([optionValue, label]) => {
       const option = document.createElement('option');
-      option.value = scene.id;
-      option.textContent = scene.name;
-      selector.append(option);
+      option.value = optionValue;
+      option.textContent = label;
+      select.append(option);
     });
-    selector.value = this.currentSceneId;
+    if (value !== undefined) select.value = value;
+  }
+
+  getCurrentScene() {
+    return this.currentProject?.scenes.find((scene) => scene.id === this.currentSceneId) || null;
+  }
+
+  createSceneId(name) {
+    const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'scene';
+    let id = base;
+    let suffix = 2;
+    while (this.currentProject.scenes.some((scene) => scene.id === id)) {
+      id = `${base}-${suffix}`;
+      suffix += 1;
+    }
+    return id;
+  }
+
+  createScene() {
+    this.syncActiveSceneToProject();
+    const name = document.getElementById('scene-name-input')?.value.trim() || 'New Scene';
+    const level = this.buildLevelFromForm();
+    level.meta.name = name;
+    level.meta.description = 'A new scene.';
+    level.obstacles = [];
+    const tileSize = level.tiles.size;
+    level.player.x = tileSize;
+    level.player.y = tileSize;
+    level.goal.x = Math.max(0, level.viewport.width - tileSize * 2);
+    level.goal.y = Math.max(0, level.viewport.height - tileSize * 2);
+    const id = this.createSceneId(name);
+    const scene = {
+      id,
+      name,
+      level,
+      controller: { type: 'topDown' },
+      entryPoints: [{ id: 'start', name: 'Start', x: level.player.x, y: level.player.y, direction: 'down' }],
+      transitions: []
+    };
+    this.currentProject.scenes.push(scene);
+    this.activateScene(id);
+    this.finishEdit(`Created scene "${name}".`);
+  }
+
+  duplicateScene() {
+    this.syncActiveSceneToProject();
+    const source = this.getCurrentScene();
+    const name = `${source.name} Copy`;
+    const duplicate = JSON.parse(JSON.stringify(source));
+    duplicate.id = this.createSceneId(name);
+    duplicate.name = name;
+    duplicate.transitions = [];
+    this.currentProject.scenes.push(duplicate);
+    this.activateScene(duplicate.id);
+    this.finishEdit(`Duplicated scene as "${name}".`);
+  }
+
+  renameScene() {
+    const scene = this.getCurrentScene();
+    const name = document.getElementById('scene-name-input')?.value.trim();
+    if (!name) {
+      this.showStatus('Enter a scene name first.');
+      return;
+    }
+    scene.name = name;
+    scene.level.meta.name = name;
+    this.currentLevel.meta.name = name;
+    this.populateSceneSelector();
+    this.finishEdit(`Renamed scene to "${name}".`);
+  }
+
+  setStartScene(sceneId) {
+    if (!this.currentProject.scenes.some((scene) => scene.id === sceneId)) return;
+    this.currentProject.startSceneId = sceneId;
+    this.persistLevel();
+    this.updateInspector();
+    this.showStatus(`Project start scene set to "${this.currentProject.scenes.find((scene) => scene.id === sceneId).name}".`);
+  }
+
+  deleteScene() {
+    const scene = this.getCurrentScene();
+    if (this.currentProject.scenes.length <= 1) {
+      this.showStatus('A project must keep at least one scene.');
+      return;
+    }
+    const isStart = this.currentProject.startSceneId === scene.id;
+    const replacementId = document.getElementById('start-scene-selector')?.value;
+    if (isStart && (!replacementId || replacementId === scene.id)) {
+      this.showStatus('Choose another project start scene before deleting this one.');
+      return;
+    }
+    const referencedBy = this.currentProject.scenes.find((candidate) =>
+      candidate.transitions?.some((transition) => transition.action.sceneId === scene.id));
+    if (referencedBy) {
+      this.showStatus(`Remove transitions from "${referencedBy.name}" before deleting this scene.`);
+      return;
+    }
+    if (!window.confirm(`Delete scene "${scene.name}"?`)) return;
+    this.currentProject.scenes = this.currentProject.scenes.filter((candidate) => candidate.id !== scene.id);
+    if (isStart) this.currentProject.startSceneId = replacementId;
+    const nextSceneId = this.currentProject.startSceneId;
+    this.activateScene(nextSceneId);
+    this.finishEdit(`Deleted scene "${scene.name}".`);
+  }
+
+  populateEntryPointControls() {
+    const scene = this.getCurrentScene();
+    if (!scene) return;
+    const select = document.getElementById('entry-point-selector');
+    this.populateSelect(select, scene.entryPoints.map((entryPoint) => [entryPoint.id, entryPoint.name]), this.currentEntryPointId);
+    this.updateEntryPointFields();
+  }
+
+  selectEntryPoint(entryPointId) {
+    const scene = this.getCurrentScene();
+    const entryPoint = scene?.entryPoints.find((candidate) => candidate.id === entryPointId);
+    if (!entryPoint) return;
+    this.currentEntryPointId = entryPoint.id;
+    this.currentLevel.player.x = entryPoint.x;
+    this.currentLevel.player.y = entryPoint.y;
+    this.updateEntryPointFields();
+    this.renderCurrentLevel();
+    this.updateInspector();
+    this.persistLevel();
+  }
+
+  updateEntryPointFields() {
+    const entryPoint = this.getCurrentScene()?.entryPoints.find((candidate) => candidate.id === this.currentEntryPointId);
+    if (!entryPoint) return;
+    const values = {
+      'entry-point-name': entryPoint.name,
+      'entry-point-x': entryPoint.x,
+      'entry-point-y': entryPoint.y,
+      'entry-point-direction': entryPoint.direction || 'down'
+    };
+    Object.entries(values).forEach(([id, value]) => {
+      const field = document.getElementById(id);
+      if (field) field.value = value;
+    });
+  }
+
+  addEntryPoint() {
+    const scene = this.getCurrentScene();
+    const baseName = `Entry ${scene.entryPoints.length + 1}`;
+    const id = this.createEntryPointId(scene, baseName);
+    const entryPoint = {
+      id,
+      name: baseName,
+      x: this.currentLevel.player.x,
+      y: this.currentLevel.player.y,
+      direction: 'down'
+    };
+    scene.entryPoints.push(entryPoint);
+    this.currentEntryPointId = id;
+    this.populateSceneSelector();
+    this.persistLevel();
+    this.updateInspector();
+    this.showStatus(`Added entry point "${baseName}".`);
+  }
+
+  createEntryPointId(scene, name) {
+    const base = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'entry';
+    let id = base;
+    let suffix = 2;
+    while (scene.entryPoints.some((entryPoint) => entryPoint.id === id)) {
+      id = `${base}-${suffix}`;
+      suffix += 1;
+    }
+    return id;
+  }
+
+  applyEntryPoint() {
+    const scene = this.getCurrentScene();
+    const entryPoint = scene.entryPoints.find((candidate) => candidate.id === this.currentEntryPointId);
+    if (!entryPoint) return;
+    const name = document.getElementById('entry-point-name').value.trim();
+    const x = Number(document.getElementById('entry-point-x').value);
+    const y = Number(document.getElementById('entry-point-y').value);
+    const direction = document.getElementById('entry-point-direction').value;
+    const size = this.currentLevel.player.size;
+    if (!name || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0
+      || x + size > this.currentLevel.viewport.width || y + size > this.currentLevel.viewport.height) {
+      this.showStatus('Entry point needs a name and an in-bounds player position.');
+      return;
+    }
+    const playerRect = { x, y, width: size, height: size };
+    if (this.currentLevel.obstacles.some((wall) => rectanglesOverlap(playerRect, wall))) {
+      this.showStatus('Entry points cannot place the player inside a wall.');
+      return;
+    }
+    if (!['up', 'down', 'left', 'right'].includes(direction)) {
+      this.showStatus('Choose a valid facing direction.');
+      return;
+    }
+    entryPoint.name = name;
+    entryPoint.x = x;
+    entryPoint.y = y;
+    entryPoint.direction = direction;
+    if (this.currentEntryPointId === entryPoint.id) {
+      this.currentLevel.player.x = x;
+      this.currentLevel.player.y = y;
+    }
+    this.populateSceneSelector();
+    this.finishEdit(`Updated entry point "${name}".`);
+  }
+
+  deleteEntryPoint() {
+    const scene = this.getCurrentScene();
+    if (scene.entryPoints.length <= 1) {
+      this.showStatus('A scene must keep at least one entry point.');
+      return;
+    }
+    const deletingId = this.currentEntryPointId;
+    const referenced = this.currentProject.scenes.some((candidate) =>
+      candidate.transitions?.some((transition) => transition.action.sceneId === scene.id
+        && transition.action.entryPointId === deletingId));
+    if (referenced) {
+      this.showStatus('Remove transitions targeting this entry point before deleting it.');
+      return;
+    }
+    scene.entryPoints = scene.entryPoints.filter((entryPoint) => entryPoint.id !== deletingId);
+    this.currentEntryPointId = scene.entryPoints[0].id;
+    this.selectEntryPoint(this.currentEntryPointId);
+    this.populateSceneSelector();
+    this.persistLevel();
+    this.showStatus('Deleted entry point.');
+  }
+
+  populateTransitionControls() {
+    const scenes = this.currentProject.scenes.filter((scene) => scene.id !== this.currentSceneId);
+    const sceneSelector = document.getElementById('transition-scene-selector');
+    this.populateSelect(sceneSelector, scenes.map((scene) => [scene.id, scene.name]), scenes[0]?.id || '');
+    this.populateTransitionEntrySelector();
+    this.renderTransitionList();
+  }
+
+  populateTransitionEntrySelector() {
+    const sceneId = document.getElementById('transition-scene-selector')?.value;
+    const scene = this.currentProject?.scenes.find((candidate) => candidate.id === sceneId);
+    this.populateSelect(
+      document.getElementById('transition-entry-selector'),
+      scene?.entryPoints.map((entryPoint) => [entryPoint.id, entryPoint.name]) || []
+    );
+  }
+
+  linkGoalToScene() {
+    const targetSceneId = document.getElementById('transition-scene-selector').value;
+    const targetEntryPointId = document.getElementById('transition-entry-selector').value;
+    if (!targetSceneId || !targetEntryPointId) {
+      this.showStatus('Choose a destination scene and entry point.');
+      return;
+    }
+    const scene = this.getCurrentScene();
+    const id = this.createTransitionId(scene);
+    const transition = {
+      id,
+      trigger: { type: 'overlap', ...this.currentLevel.goal },
+      action: { type: 'changeScene', sceneId: targetSceneId, entryPointId: targetEntryPointId }
+    };
+    const candidate = JSON.parse(JSON.stringify(this.currentProject));
+    candidate.scenes.find((item) => item.id === scene.id).transitions.push(transition);
+    try {
+      this.currentProject = normalizeProjectData(candidate);
+      this.renderTransitionList();
+      this.finishEdit(`Linked goal to "${this.currentProject.scenes.find((item) => item.id === targetSceneId).name}".`);
+    } catch (error) {
+      this.showStatus(`Transition not added: ${error.message}`);
+    }
+  }
+
+  createTransitionId(scene) {
+    let suffix = (scene.transitions?.length || 0) + 1;
+    let id = `transition-${suffix}`;
+    while (scene.transitions?.some((transition) => transition.id === id)) {
+      suffix += 1;
+      id = `transition-${suffix}`;
+    }
+    return id;
+  }
+
+  renderTransitionList() {
+    const list = document.getElementById('transition-list');
+    const scene = this.getCurrentScene();
+    if (!list || !scene) return;
+    list.replaceChildren();
+    (scene.transitions || []).forEach((transition) => {
+      const destination = this.currentProject.scenes.find((candidate) => candidate.id === transition.action.sceneId);
+      const entryPoint = destination?.entryPoints.find((candidate) => candidate.id === transition.action.entryPointId);
+      const item = document.createElement('li');
+      item.textContent = `Goal -> ${destination?.name || 'Missing scene'} / ${entryPoint?.name || 'Missing entry'}`;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = 'Remove';
+      remove.setAttribute('aria-label', `Remove transition ${transition.id}`);
+      remove.addEventListener('click', () => this.removeTransition(transition.id));
+      item.append(remove);
+      list.append(item);
+    });
+  }
+
+  removeTransition(transitionId) {
+    const scene = this.getCurrentScene();
+    scene.transitions = (scene.transitions || []).filter((transition) => transition.id !== transitionId);
+    this.renderTransitionList();
+    this.persistLevel();
+    this.updateInspector();
+    this.showStatus('Removed scene transition.');
   }
 
   selectObjectFromControl(value) {

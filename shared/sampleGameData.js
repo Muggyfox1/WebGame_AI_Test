@@ -96,14 +96,24 @@ export function createSampleProjectData() {
         name: 'Top-down Labyrinth',
         level: topDownLevel,
         controller: { type: 'topDown' },
-        entryPoints: [{ id: 'start', name: 'Start', x: topDownLevel.player.x, y: topDownLevel.player.y }]
+        entryPoints: [{ id: 'start', name: 'Start', x: topDownLevel.player.x, y: topDownLevel.player.y }],
+        transitions: [{
+          id: 'to-platformer',
+          trigger: { type: 'overlap', ...topDownLevel.goal },
+          action: { type: 'changeScene', sceneId: 'platformer', entryPointId: 'start' }
+        }]
       },
       {
         id: 'platformer',
         name: 'Platformer Test Room',
         level: platformerLevel,
         controller: { type: 'platformer', gravity: 1400, jumpSpeed: 520 },
-        entryPoints: [{ id: 'start', name: 'Start', x: platformerLevel.player.x, y: platformerLevel.player.y }]
+        entryPoints: [{ id: 'start', name: 'Start', x: platformerLevel.player.x, y: platformerLevel.player.y }],
+        transitions: [{
+          id: 'to-top-down',
+          trigger: { type: 'overlap', ...platformerLevel.goal },
+          action: { type: 'changeScene', sceneId: 'top-down', entryPointId: 'start' }
+        }]
       }
     ]
   };

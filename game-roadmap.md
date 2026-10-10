@@ -61,7 +61,7 @@ These are genre-level targets, not recreations of any particular commercial game
 
 ## Implementation Phases
 
-### Phase 0: Validate the Two Movement Models
+### Phase 0: Validate the Two Movement Models (Complete)
 
 - Extend the current schema in a backward-compatible way; add project and scene IDs before storing multiple scenes.
 - Write small playable prototypes using the same tilemap and scene format: one top-down room and one platforming room.
@@ -70,12 +70,14 @@ These are genre-level targets, not recreations of any particular commercial game
 
 **Exit criteria:** both prototypes load from validated data, use distinct controllers, and share only the infrastructure that is actually common.
 
-### Phase 1: Shared Runtime Foundations
+### Phase 1: Shared Runtime Foundations (Core Scene and Save Flow Complete)
 
 - Separate scene loading, input actions, player controllers, simulation, collision, camera, rendering, event dispatch, and persistence into testable modules.
 - Add scene transitions and stable entity IDs; keep level authoring data immutable during play.
 - Add tilemap layers, tileset/tile properties, collision layers, trigger regions, and a small built-in event/action vocabulary.
 - Add project-wide save data and safe save versioning/migration.
+
+The current implementation includes stable project/scene IDs, entry points, per-scene controllers, overlap-triggered scene changes, and versioned runtime save/restore. The broader event/action system, tilemap layers, collision layers, camera, and entity-ID registry remain future work.
 
 **Exit criteria:** a project can transition between two scenes and preserve world/player state; both movement prototypes still pass runtime tests.
 

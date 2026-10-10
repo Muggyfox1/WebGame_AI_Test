@@ -129,7 +129,7 @@
         <header class="engine-header">
             <div>
                 <h1>Sample Game Engine</h1>
-                <p>Use the sample scene below, or load a JSON file later to swap in custom game data.</p>
+                <p>Use the sample project to explore connected top-down and platformer scenes.</p>
             </div>
             <div class="controls">
                 <a href="../index.html" class="nav-link">Main Page</a>
@@ -139,6 +139,8 @@
                 <button id="load-sample" type="button">Load sample data</button>
                 <button id="pause-game" type="button">Pause</button>
                 <button id="restart-game" type="button">Restart</button>
+                <button id="save-progress" type="button">Save Progress</button>
+                <button id="load-progress" type="button">Load Progress</button>
             </div>
         </header>
 
@@ -147,7 +149,7 @@
         </div>
 
         <div class="json-input-panel">
-            <label for="json-input">Paste level JSON</label>
+            <label for="json-input">Paste project or level JSON</label>
             <textarea id="json-input" rows="10" placeholder="Paste level JSON here..."></textarea>
             <button id="load-json-text" type="button">Load JSON text</button>
         </div>
@@ -165,6 +167,8 @@
         const sampleButton = document.getElementById('load-sample');
         const pauseButton = document.getElementById('pause-game');
         const restartButton = document.getElementById('restart-game');
+        const saveButton = document.getElementById('save-progress');
+        const loadProgressButton = document.getElementById('load-progress');
         const jsonTextButton = document.getElementById('load-json-text');
         const jsonTextInput = document.getElementById('json-input');
         const engine = new Engine(canvas);
@@ -181,7 +185,7 @@
                 showStatus(label);
                 return true;
             } catch (error) {
-                showStatus(`Could not load level: ${error.message}`);
+                showStatus(`Could not load project or level: ${error.message}`);
                 return false;
             }
         }
@@ -204,6 +208,26 @@
             showStatus('Level restarted.');
         });
 
+        saveButton.addEventListener('click', () => {
+            try {
+                const save = engine.saveToStorage();
+                showStatus(`Progress saved in "${save.currentSceneId}".`);
+            } catch (error) {
+                showStatus(`Could not save progress: ${error.message}`);
+            }
+        });
+
+        loadProgressButton.addEventListener('click', () => {
+            try {
+                const save = engine.loadFromStorage();
+                engine.start();
+                pauseButton.textContent = 'Pause';
+                showStatus(`Restored progress in "${save.currentSceneId}".`);
+            } catch (error) {
+                showStatus(`Could not restore progress: ${error.message}`);
+            }
+        });
+
         fileInput.addEventListener('change', async (event) => {
             const file = event.target.files?.[0];
             if (!file) {
@@ -221,7 +245,7 @@
                 const data = JSON.parse(text);
                 loadScene(data, `Loaded ${file.name} and started the engine.`);
             } catch (error) {
-                showStatus(`Failed to load game data: ${error.message}`);
+                showStatus(`Failed to load project data: ${error.message}`);
             }
         });
 
@@ -241,7 +265,7 @@
                 const data = JSON.parse(raw);
                 loadScene(data, 'Loaded level JSON from text input.');
             } catch (error) {
-                showStatus(`Failed to parse JSON text: ${error.message}`);
+                showStatus(`Failed to parse project JSON: ${error.message}`);
             }
         });
 
@@ -266,7 +290,14 @@
         loadScene(initialData, playtestData
             ? `Playtesting "${playtestName}".`
             : `Loaded sample project "${initialData.name}".`);
-        window.addEventListener('beforeunload', () => engine.destroy());
+        window.addEventListener('beforeunload', () => {
+            try {
+                engine.saveToStorage();
+            } catch {
+                // Ignore unavailable storage while closing the page.
+            }
+            engine.destroy();
+        });
     </script>
 </body>
 </html>

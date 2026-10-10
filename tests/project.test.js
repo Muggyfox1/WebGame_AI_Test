@@ -80,6 +80,57 @@ test('sample project defines distinct top-down and platformer scenes', () => {
   engine.destroy();
 });
 
+test('goal overlap triggers a validated transition to the linked scene entry point', () => {
+  const engine = new Engine();
+  engine.loadGameData(getSampleProjectData());
+  engine.playerPosition = { x: 620, y: 318 };
+  engine.movePlayer(0);
+  assert.equal(engine.currentSceneId, 'platformer');
+  assert.equal(engine.currentEntryPointId, 'start');
+  assert.deepEqual(engine.playerPosition, { x: 32, y: 264 });
+  assert.equal(engine.runtimeSaveData.sceneStates['top-down'].playerPosition.x, 620);
+  engine.destroy();
+});
+
+test('runtime save persists current position and restores the project scene', () => {
+  const storageValues = new Map();
+  const storage = {
+    setItem(key, value) { storageValues.set(key, value); },
+    getItem(key) { return storageValues.get(key) ?? null; }
+  };
+  const project = getSampleProjectData();
+  const engine = new Engine();
+  engine.loadGameData(project);
+  engine.loadScene('platformer', 'start');
+  engine.playerPosition = { x: 160, y: 180 };
+  engine.runtimeSaveData.worldFlags.doorOpened = true;
+  const saved = engine.saveToStorage(storage);
+  assert.deepEqual(saved.playerPosition, { x: 160, y: 180 });
+  assert.equal(saved.worldFlags.doorOpened, true);
+  assert.ok(saved.sceneStates['top-down']);
+
+  const restoredEngine = new Engine();
+  restoredEngine.loadGameData(project);
+  const restored = restoredEngine.loadFromStorage(storage);
+  assert.equal(restoredEngine.currentSceneId, 'platformer');
+  assert.deepEqual(restoredEngine.playerPosition, { x: 160, y: 180 });
+  assert.equal(restoredEngine.runtimeSaveData.worldFlags.doorOpened, true);
+  engine.destroy();
+  restoredEngine.destroy();
+});
+
+test('transition validation rejects unknown destination scenes and entry points', () => {
+  const unknownScene = getSampleProjectData();
+  unknownScene.scenes[0].transitions[0].action.sceneId = 'missing';
+  assert.throws(() => normalizeProjectData(unknownScene), /targets a scene that does not exist/);
+  const unknownEntry = getSampleProjectData();
+  unknownEntry.scenes[0].transitions[0].action.entryPointId = 'missing';
+  assert.throws(() => normalizeProjectData(unknownEntry), /targets an entry point that does not exist/);
+  const selfTransition = getSampleProjectData();
+  selfTransition.scenes[0].transitions[0].action.sceneId = 'top-down';
+  assert.throws(() => normalizeProjectData(selfTransition), /cannot transition back into its own scene/);
+});
+
 test('sample project round-trips through editor data and engine scene loading', () => {
   const project = normalizeProjectData(getSampleProjectData());
   const platformerScene = project.scenes.find((scene) => scene.id === 'platformer');
@@ -179,6 +230,167 @@ test('editor project sync preserves other scenes and project naming', () => {
   assert.equal(exported.scenes[0].level.player.x, 112);
   assert.equal(exported.scenes[0].entryPoints[0].x, 112);
   assert.equal(exported.scenes[1].level.player.x, secondLevel.player.x);
+});
+
+test('editor can create, duplicate, rename, and delete scenes with stable IDs', () => {
+  const project = normalizeProjectData(getSampleProjectData());
+  const level = normalizeLevelData(project.scenes[0].level);
+  const makeElement = (value = '') => ({
+    value,
+    hidden: false,
+    textContent: '',
+    dataset: {},
+    disabled: false,
+    options: [],
+    setAttribute() {},
+    addEventListener() {},
+    replaceChildren() { this.options = []; },
+    append(option) { this.options.push(option); }
+  });
+  const elements = new Map([
+    ['scene-selector', makeElement()],
+    ['start-scene-selector', makeElement()],
+    ['scene-name-input', makeElement('Cove')],
+    ['transition-scene-selector', makeElement()],
+    ['transition-entry-selector', makeElement()],
+    ['transition-list', makeElement()],
+    ['scene-status', makeElement()]
+  ]);
+  const previousDocument = globalThis.document;
+  const previousStorage = window.localStorage;
+  const previousConfirm = window.confirm;
+  globalThis.document = {
+    getElementById: (id) => elements.get(id) || null,
+    createElement: () => makeElement(),
+    querySelectorAll: () => []
+  };
+  window.localStorage = { setItem() {} };
+  window.confirm = () => true;
+
+  try {
+    const editor = Object.create(Editor.prototype);
+    editor.currentProject = project;
+    editor.currentSceneId = 'top-down';
+    editor.currentEntryPointId = 'start';
+    editor.currentLevel = level;
+    editor.currentLevel.tiles = { size: 24, width: 30, height: 18 };
+    editor.canvas = null;
+    editor.context = null;
+    editor.jsonOutput = null;
+    editor.statusEl = elements.get('scene-status');
+    editor.selectedObject = null;
+    editor.history = [];
+    editor.historyIndex = -1;
+    editor.buildLevelFromForm = () => normalizeLevelData(level);
+
+    editor.deleteScene();
+    assert.equal(editor.currentProject.scenes.some((scene) => scene.id === 'top-down'), true);
+
+    editor.createScene();
+    const createdSceneId = editor.currentSceneId;
+    assert.equal(editor.getCurrentScene().name, 'Cove');
+    editor.duplicateScene();
+    const duplicateId = editor.currentSceneId;
+    assert.notEqual(duplicateId, createdSceneId);
+    assert.equal(editor.getCurrentScene().name, 'Cove Copy');
+
+    elements.get('scene-name-input').value = 'Hidden Cove';
+    editor.renameScene();
+    assert.equal(editor.getCurrentScene().name, 'Hidden Cove');
+    editor.setStartScene(duplicateId);
+    assert.equal(editor.currentProject.startSceneId, duplicateId);
+    editor.switchScene(createdSceneId);
+    editor.deleteScene();
+    assert.equal(editor.currentProject.scenes.some((scene) => scene.id === createdSceneId), false);
+    assert.equal(editor.currentSceneId, duplicateId);
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+    if (previousStorage === undefined) delete window.localStorage;
+    else window.localStorage = previousStorage;
+    if (previousConfirm === undefined) delete window.confirm;
+    else window.confirm = previousConfirm;
+  }
+});
+
+test('editor can add and update a bounded entry point', () => {
+  const project = normalizeProjectData(getSampleProjectData());
+  const level = normalizeLevelData(project.scenes[0].level);
+  const makeElement = (value = '') => ({
+    value,
+    hidden: false,
+    textContent: '',
+    dataset: {},
+    disabled: false,
+    options: [],
+    setAttribute() {},
+    addEventListener() {},
+    replaceChildren() { this.options = []; },
+    append(option) { this.options.push(option); }
+  });
+  const elements = new Map([
+    ['scene-selector', makeElement()],
+    ['start-scene-selector', makeElement()],
+    ['scene-name-input', makeElement()],
+    ['entry-point-selector', makeElement()],
+    ['entry-point-name', makeElement()],
+    ['entry-point-x', makeElement('128')],
+    ['entry-point-y', makeElement('96')],
+    ['entry-point-direction', makeElement('left')],
+    ['transition-scene-selector', makeElement()],
+    ['transition-entry-selector', makeElement()],
+    ['transition-list', makeElement()],
+    ['scene-status', makeElement()]
+  ]);
+  const previousDocument = globalThis.document;
+  const previousStorage = window.localStorage;
+  globalThis.document = {
+    getElementById: (id) => elements.get(id) || null,
+    createElement: () => makeElement(),
+    querySelectorAll: () => []
+  };
+  window.localStorage = { setItem() {} };
+  try {
+    const editor = Object.create(Editor.prototype);
+    editor.currentProject = project;
+    editor.currentSceneId = 'top-down';
+    editor.currentEntryPointId = 'start';
+    editor.currentLevel = level;
+    editor.canvas = null;
+    editor.context = null;
+    editor.jsonOutput = null;
+    editor.statusEl = elements.get('scene-status');
+    editor.selectedObject = null;
+    editor.history = [];
+    editor.historyIndex = -1;
+
+    editor.addEntryPoint();
+    elements.get('entry-point-name').value = 'North Gate';
+    elements.get('entry-point-x').value = '200';
+    elements.get('entry-point-y').value = '240';
+    elements.get('entry-point-direction').value = 'left';
+    editor.applyEntryPoint();
+    const entryPoint = editor.getCurrentScene().entryPoints.find((item) => item.id === editor.currentEntryPointId);
+    assert.equal(entryPoint.name, 'North Gate');
+    assert.equal(entryPoint.x, 200);
+    assert.equal(entryPoint.y, 240);
+    assert.equal(entryPoint.direction, 'left');
+
+    elements.get('entry-point-x').value = '204';
+    elements.get('entry-point-y').value = '240';
+    editor.currentLevel.obstacles = [{ x: 192, y: 240, width: 24, height: 24 }];
+    editor.applyEntryPoint();
+    assert.equal(entryPoint.x, 200);
+
+    elements.get('entry-point-x').value = '9000';
+    editor.applyEntryPoint();
+    assert.equal(entryPoint.x, 200);
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+    if (previousStorage === undefined) delete window.localStorage;
+    else window.localStorage = previousStorage;
+  }
 });
 
 test('editor scene switching saves the current scene and loads the selected entry point', () => {

@@ -96,6 +96,49 @@ function validateScene(scene, index) {
       errors.push(`${entryPrefix}.direction must be up, down, left, or right.`);
     }
   });
+
+  if (scene.transitions !== undefined && !Array.isArray(scene.transitions)) {
+    errors.push(`${prefix}.transitions must be an array.`);
+    return errors;
+  }
+  const transitionIds = new Set();
+  (scene.transitions || []).forEach((transition, transitionIndex) => {
+    const transitionPrefix = `${prefix}.transitions[${transitionIndex}]`;
+    if (!isObject(transition)) {
+      errors.push(`${transitionPrefix} must be an object.`);
+      return;
+    }
+    if (typeof transition.id !== 'string' || !transition.id.trim()) {
+      errors.push(`${transitionPrefix}.id must be a non-empty string.`);
+    } else if (transitionIds.has(transition.id)) {
+      errors.push(`${transitionPrefix}.id must be unique within its scene.`);
+    } else {
+      transitionIds.add(transition.id);
+    }
+    const trigger = transition.trigger || {};
+    if (trigger.type !== 'overlap') errors.push(`${transitionPrefix}.trigger.type must be overlap.`);
+    ['x', 'y', 'width', 'height'].forEach((field) => {
+      if (!Number.isFinite(Number(trigger[field]))) {
+        errors.push(`${transitionPrefix}.trigger.${field} must be a finite number.`);
+      }
+    });
+    if (Number(trigger.x) < 0 || Number(trigger.y) < 0
+      || Number(trigger.width) <= 0 || Number(trigger.height) <= 0
+      || Number(trigger.x) + Number(trigger.width) > Number(viewport.width ?? 720)
+      || Number(trigger.y) + Number(trigger.height) > Number(viewport.height ?? 420)) {
+      errors.push(`${transitionPrefix}.trigger must be a positive rectangle inside the viewport.`);
+    }
+    const action = transition.action || {};
+    if (action.type !== 'changeScene') errors.push(`${transitionPrefix}.action.type must be changeScene.`);
+    if (typeof action.sceneId !== 'string' || !action.sceneId.trim()) {
+      errors.push(`${transitionPrefix}.action.sceneId must be a non-empty scene ID.`);
+    } else if (action.sceneId === scene.id) {
+      errors.push(`${transitionPrefix} cannot transition back into its own scene.`);
+    }
+    if (typeof action.entryPointId !== 'string' || !action.entryPointId.trim()) {
+      errors.push(`${transitionPrefix}.action.entryPointId must be a non-empty entry point ID.`);
+    }
+  });
   return errors;
 }
 
@@ -125,6 +168,21 @@ export function validateProjectData(data) {
   if (typeof data.startSceneId !== 'string' || !sceneIds.has(data.startSceneId)) {
     errors.push('startSceneId must reference a scene in the project.');
   }
+  data.scenes.forEach((scene, sceneIndex) => {
+    if (!isObject(scene) || !Array.isArray(scene.transitions)) return;
+    scene.transitions.forEach((transition, transitionIndex) => {
+      if (!isObject(transition) || !isObject(transition.action)) return;
+      const targetScene = data.scenes.find((candidate) => candidate?.id === transition.action.sceneId);
+      if (!targetScene) {
+        errors.push(`scenes[${sceneIndex}].transitions[${transitionIndex}] targets a scene that does not exist.`);
+        return;
+      }
+      const targetEntryPoints = targetScene.entryPoints || [{ id: 'start' }];
+      if (!targetEntryPoints.some((entryPoint) => entryPoint.id === transition.action.entryPointId)) {
+        errors.push(`scenes[${sceneIndex}].transitions[${transitionIndex}] targets an entry point that does not exist.`);
+      }
+    });
+  });
   return errors;
 }
 
@@ -142,7 +200,8 @@ export function createProjectFromLevel(levelData, options = {}) {
       name: level.meta.name,
       level,
       controller: { type: 'topDown' },
-      entryPoints: [entryPoint]
+      entryPoints: [entryPoint],
+      transitions: []
     }]
   };
 }
@@ -167,6 +226,11 @@ export function normalizeProjectData(data) {
           jumpSpeed: Number(scene.controller.jumpSpeed ?? 520)
         }
         : { type: 'topDown' },
+      transitions: (scene.transitions || []).map((transition) => ({
+        ...transition,
+        trigger: { ...transition.trigger },
+        action: { ...transition.action }
+      })),
       entryPoints: (scene.entryPoints ?? [defaultEntryPoint(level)]).map((entryPoint) => ({
         ...entryPoint,
         name: entryPoint.name || entryPoint.id,
@@ -195,6 +259,8 @@ export function createRuntimeSaveData(projectData) {
     projectId: project.id,
     currentSceneId: startScene.id,
     entryPointId: startScene.entryPoints[0].id,
+    playerPosition: { x: startScene.entryPoints[0].x, y: startScene.entryPoints[0].y },
+    sceneStates: {},
     worldFlags: {},
     sceneFlags: {}
   };
@@ -213,15 +279,54 @@ export function normalizeRuntimeSaveData(saveData, projectData) {
   if (!scene.entryPoints.some((entryPoint) => entryPoint.id === saveData.entryPointId)) {
     throw new Error('Save data references an entry point that does not exist.');
   }
+  const playerPosition = saveData.playerPosition ?? scene.entryPoints.find((entryPoint) => entryPoint.id === saveData.entryPointId);
+  if (!isObject(playerPosition) || !Number.isFinite(Number(playerPosition.x)) || !Number.isFinite(Number(playerPosition.y))) {
+    throw new Error('Save data playerPosition must contain finite x and y coordinates.');
+  }
+  const playerSize = scene.level.player.size;
+  if (Number(playerPosition.x) < 0 || Number(playerPosition.y) < 0
+    || Number(playerPosition.x) + playerSize > scene.level.viewport.width
+    || Number(playerPosition.y) + playerSize > scene.level.viewport.height) {
+    throw new Error('Save data playerPosition must be inside the current scene.');
+  }
   if (!isObject(saveData.worldFlags) || !isObject(saveData.sceneFlags)) {
     throw new Error('Save flags must be objects.');
   }
+  if (saveData.sceneStates !== undefined && !isObject(saveData.sceneStates)) {
+    throw new Error('Save sceneStates must be an object.');
+  }
+
+  const sceneStates = {};
+  Object.entries(saveData.sceneStates || {}).forEach(([sceneId, state]) => {
+    const storedScene = project.scenes.find((candidate) => candidate.id === sceneId);
+    if (!storedScene) throw new Error(`Save data contains state for unknown scene "${sceneId}".`);
+    if (!isObject(state) || !isObject(state.playerPosition)
+      || !Number.isFinite(Number(state.playerPosition.x)) || !Number.isFinite(Number(state.playerPosition.y))) {
+      throw new Error(`Save data for scene "${sceneId}" must contain a valid playerPosition.`);
+    }
+    const size = storedScene.level.player.size;
+    if (Number(state.playerPosition.x) < 0 || Number(state.playerPosition.y) < 0
+      || Number(state.playerPosition.x) + size > storedScene.level.viewport.width
+      || Number(state.playerPosition.y) + size > storedScene.level.viewport.height) {
+      throw new Error(`Save data playerPosition for scene "${sceneId}" is outside the viewport.`);
+    }
+    sceneStates[sceneId] = {
+      entryPointId: state.entryPointId || storedScene.entryPoints[0].id,
+      playerPosition: { x: Number(state.playerPosition.x), y: Number(state.playerPosition.y) },
+      flags: isObject(state.flags) ? { ...state.flags } : {}
+    };
+    if (!storedScene.entryPoints.some((entryPoint) => entryPoint.id === sceneStates[sceneId].entryPointId)) {
+      throw new Error(`Save data references an unknown entry point in scene "${sceneId}".`);
+    }
+  });
 
   return {
     saveVersion: SAVE_VERSION,
     projectId: project.id,
     currentSceneId: scene.id,
     entryPointId: saveData.entryPointId,
+    playerPosition: { x: Number(playerPosition.x), y: Number(playerPosition.y) },
+    sceneStates,
     worldFlags: { ...saveData.worldFlags },
     sceneFlags: { ...saveData.sceneFlags }
   };

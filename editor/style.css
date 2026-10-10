@@ -90,7 +90,10 @@ body {
   font-size: 0.82rem;
 }
 .scene-picker select,
+.scene-picker input,
 .object-picker select,
+.scene-data-editor input,
+.scene-data-editor select,
 .property-form input {
   width: 100%;
   min-width: 0;
@@ -100,6 +103,59 @@ body {
   color: #0f172a;
   background: #fff;
   font: inherit;
+}
+.scene-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.scene-actions button,
+.scene-data-editor > button {
+  border: 1px solid #dbe8ff;
+  border-radius: 6px;
+  padding: 7px 9px;
+  background: #fff;
+  color: #183153;
+  font: inherit;
+  cursor: pointer;
+}
+.scene-data-editor {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0;
+  padding-top: 12px;
+  border-top: 1px solid #e2e8f0;
+}
+.scene-data-editor h4 {
+  margin: 0 0 2px;
+  color: #0f172a;
+  font-size: 0.9rem;
+}
+.scene-data-editor label {
+  display: grid;
+  gap: 4px;
+  color: #334155;
+  font-size: 0.82rem;
+}
+.entry-point-position {
+  margin: 0;
+}
+.transition-list {
+  display: grid;
+  gap: 6px;
+  margin: 4px 0 0;
+  padding-left: 18px;
+  color: #334155;
+  font-size: 0.8rem;
+}
+.transition-list li button {
+  margin-left: 6px;
+  border: 0;
+  background: transparent;
+  color: #b42318;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
 }
 .property-inspector {
   border-top: 1px solid #e2e8f0;

@@ -1,13 +1,20 @@
 import KeyboardTopDownController from './controllers/keyboardTopDownController.js';
 import PlatformerController from './controllers/platformerController.js';
 import { normalizeLevelData } from '../shared/levelSchema.js';
-import { normalizeProjectData } from '../shared/projectSchema.js';
+import {
+    createRuntimeSaveData,
+    normalizeProjectData,
+    normalizeRuntimeSaveData
+} from '../shared/projectSchema.js';
+
+const SAVE_KEY_PREFIX = 'game-runtime-save:';
 
 export default class Engine {
     constructor(canvas = null) {
         this.canvas = canvas;
         this.context = this.canvas?.getContext('2d') ?? null;
         this.projectData = null;
+        this.runtimeSaveData = null;
         this.currentSceneId = null;
         this.currentEntryPointId = null;
         this.gameData = null;
@@ -38,6 +45,7 @@ export default class Engine {
         const normalized = this.createSceneRuntimeData(scene, entryPoint);
         this.stop();
         this.projectData = project;
+        this.runtimeSaveData = createRuntimeSaveData(project);
         this.configureController(scene.controller);
         this.currentSceneId = scene.id;
         this.currentEntryPointId = entryPoint.id;
@@ -55,6 +63,7 @@ export default class Engine {
             || (entryPointId === null ? scene.entryPoints[0] : null);
         if (!entryPoint) throw new Error(`Entry point "${entryPointId}" does not exist in scene "${sceneId}".`);
 
+        this.recordCurrentSceneState();
         const normalized = this.createSceneRuntimeData(scene, entryPoint);
         this.stop();
         this.configureController(scene.controller);
@@ -62,8 +71,70 @@ export default class Engine {
         this.currentEntryPointId = entryPoint.id;
         this.gameData = normalized;
         this.resetRuntimeState();
+        this.updateSaveLocation(entryPoint);
         this.syncCanvasSize();
         this.render();
+    }
+
+    recordCurrentSceneState() {
+        if (!this.runtimeSaveData || !this.currentSceneId || !this.gameData) return;
+        const sceneState = this.runtimeSaveData.sceneStates[this.currentSceneId] || { flags: {} };
+        this.runtimeSaveData.sceneStates[this.currentSceneId] = {
+            ...sceneState,
+            entryPointId: this.currentEntryPointId,
+            playerPosition: { ...this.playerPosition }
+        };
+    }
+
+    updateSaveLocation(entryPoint) {
+        if (!this.runtimeSaveData) return;
+        this.runtimeSaveData.currentSceneId = this.currentSceneId;
+        this.runtimeSaveData.entryPointId = entryPoint.id;
+        this.runtimeSaveData.playerPosition = { ...this.playerPosition };
+    }
+
+    createSaveData() {
+        if (!this.projectData || !this.gameData) throw new Error('Load a project before saving progress.');
+        this.recordCurrentSceneState();
+        const scene = this.projectData.scenes.find((candidate) => candidate.id === this.currentSceneId);
+        this.runtimeSaveData.currentSceneId = this.currentSceneId;
+        this.runtimeSaveData.entryPointId = this.currentEntryPointId;
+        this.runtimeSaveData.playerPosition = { ...this.playerPosition };
+        return normalizeRuntimeSaveData(this.runtimeSaveData, this.projectData);
+    }
+
+    saveToStorage(storage = window.localStorage) {
+        const saveData = this.createSaveData();
+        storage.setItem(`${SAVE_KEY_PREFIX}${this.projectData.id}`, JSON.stringify(saveData));
+        this.runtimeSaveData = saveData;
+        return saveData;
+    }
+
+    loadSaveData(saveData) {
+        const normalizedSave = normalizeRuntimeSaveData(saveData, this.projectData);
+        const scene = this.projectData.scenes.find((candidate) => candidate.id === normalizedSave.currentSceneId);
+        const entryPoint = scene.entryPoints.find((candidate) => candidate.id === normalizedSave.entryPointId);
+        this.loadScene(scene.id, entryPoint.id);
+        this.playerPosition = { ...normalizedSave.playerPosition };
+        this.runtimeSaveData = normalizedSave;
+        this.render();
+        return normalizedSave;
+    }
+
+    loadFromStorage(storage = window.localStorage) {
+        if (!this.projectData) throw new Error('Load a project before restoring progress.');
+        const raw = storage.getItem(`${SAVE_KEY_PREFIX}${this.projectData.id}`);
+        if (!raw) throw new Error('No saved progress was found for this project.');
+        return this.loadSaveData(JSON.parse(raw));
+    }
+
+    restoreFromStorage(storage = window.localStorage) {
+        try {
+            this.loadFromStorage(storage);
+            return true;
+        } catch {
+            return false;
+        }
     }
 
     createSceneRuntimeData(scene, entryPoint) {
@@ -188,12 +259,48 @@ export default class Engine {
             (x, y, size) => this.isColliding(x, y, size)
         );
 
+        if (this.trySceneTransition()) return;
+
         if (this.isInsideGoal(this.playerPosition.x, this.playerPosition.y, player.size)) {
             this.hasWon = true;
             this.isRunning = false;
             this.state = 'complete';
             this.controller.reset();
             this.statusMessage = 'You reached the goal!';
+        }
+    }
+
+    trySceneTransition() {
+        const scene = this.projectData?.scenes.find((candidate) => candidate.id === this.currentSceneId);
+        if (!scene) return false;
+        const player = this.gameData.player;
+        const playerRect = {
+            x: this.playerPosition.x,
+            y: this.playerPosition.y,
+            width: player.size,
+            height: player.size
+        };
+        const transition = (scene.transitions || []).find((candidate) => {
+            const trigger = candidate.trigger;
+            return playerRect.x < trigger.x + trigger.width
+                && playerRect.x + playerRect.width > trigger.x
+                && playerRect.y < trigger.y + trigger.height
+                && playerRect.y + playerRect.height > trigger.y;
+        });
+        if (!transition) return false;
+        this.transitionTo(transition.action.sceneId, transition.action.entryPointId);
+        return true;
+    }
+
+    transitionTo(sceneId, entryPointId) {
+        const shouldResume = this.isRunning;
+        this.recordCurrentSceneState();
+        this.loadScene(sceneId, entryPointId);
+        if (shouldResume) this.start();
+        try {
+            this.saveToStorage();
+        } catch (error) {
+            this.statusMessage = `Scene changed; progress not saved: ${error.message}`;
         }
     }
 

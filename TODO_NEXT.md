@@ -3,24 +3,30 @@
 ## Current State
 
 - Versioned project/scene data with legacy-level migration, stable IDs, start-scene selection, and entry points.
-- Editor scene switching, object selection, typed property editing, validation, undo/redo, project import/export, and playtest handoff.
+- Editor scene creation/duplication/rename/delete, start-scene selection, entry-point editing, goal-transition authoring, object inspection, validation, undo/redo, import/export, and playtest handoff.
 - Separate top-down and platformer controllers, with two sample scenes and automated movement/round-trip tests.
-- Runtime save data has a validated shape, but is not yet written or restored by the engine.
+- Runtime scene transitions and versioned save/restore for position, world flags, and per-scene state.
 
-## Next: Author and Connect Scenes
+## Completed: Author and Connect Scenes
 
-1. Add editor actions to create, duplicate, rename, and delete scenes. Prevent deleting the project's start scene without choosing a replacement.
-2. Allow editing the project's start scene and scene entry points in the UI; preserve IDs and validate bounds.
-3. Add validated scene-transition links between source exits/triggers and destination scene entry points.
-4. Add a built-in trigger/action that can request a transition. Keep scene loading separate from controller-specific movement.
-5. Persist versioned runtime saves independently from project JSON: current scene, entry point, player position, and world/scene flags.
-6. Define per-scene persistence and restart/respawn behavior, then test transitions, saves, unknown-scene recovery, and persistent versus reset state.
+1. Create, duplicate, rename, and delete scenes; protect the final scene and require a replacement start scene before deleting the current start.
+2. Edit the project start scene and scene entry points with stable IDs and bounds/collision checks.
+3. Add validated overlap triggers with a built-in `changeScene` action targeting an existing scene and entry point.
+4. Save and restore runtime position, scene/entry point, world flags, and per-scene state independently from authored project data.
+5. Reset both controller modes consistently and cover scene travel, save round-trips, unknown destinations, and collision edges in tests.
+
+## Next: Genre Vertical Slices
+
+1. Build a small top-down overworld-to-dungeon loop using scene transitions, dialogue/interactions, a key/locked route, and one simple enemy encounter.
+2. Build a connected platformer route with a checkpoint, one traversal upgrade, one gated route, and backtracking.
+3. Add only the editor tools and runtime actions each slice needs; update [game-roadmap.md](game-roadmap.md) as feature boundaries are proven.
+4. Keep both slices in automated integration tests so shared changes do not break either movement model.
 
 ## Later
 
 - Expand entity types and editor inspection after stable scene IDs and transitions are in place.
 - Build top-down adventure and metroidvania vertical slices using the feature scope and acceptance criteria in [game-roadmap.md](game-roadmap.md).
-- Add combat, enemies, switches, inventory, abilities, bosses, assets, and other systems when required by those slices.
+- Expand to full combat, enemies, switches, inventory, abilities, bosses, and asset authoring as the slices grow.
 
 ## Guardrails
 
