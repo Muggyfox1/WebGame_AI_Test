@@ -76,6 +76,66 @@ body {
   font-size: 0.9rem;
   color: var(--muted);
 }
+.scene-picker {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.scene-picker label,
+.object-picker,
+.property-form label {
+  display: grid;
+  gap: 4px;
+  color: #334155;
+  font-size: 0.82rem;
+}
+.scene-picker select,
+.object-picker select,
+.property-form input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #dbe8ff;
+  border-radius: 6px;
+  padding: 8px;
+  color: #0f172a;
+  background: #fff;
+  font: inherit;
+}
+.property-inspector {
+  border-top: 1px solid #e2e8f0;
+  margin: 12px 0;
+  padding-top: 12px;
+}
+.property-inspector h4 {
+  margin: 0 0 8px;
+  color: #0f172a;
+  font-size: 0.9rem;
+}
+.object-picker {
+  margin-bottom: 10px;
+}
+.property-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.property-form [data-property-group="color"],
+.property-form button {
+  grid-column: 1 / -1;
+}
+.property-form button {
+  border: 0;
+  border-radius: 6px;
+  padding: 9px 12px;
+  color: #fff;
+  background: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.property-form[hidden],
+.property-form [hidden] {
+  display: none;
+}
 .main-area {
   background: linear-gradient(180deg, #ffffff, #fbfdff);
   border-radius: 10px;

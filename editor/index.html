@@ -11,12 +11,17 @@
     <div class="layout">
       <aside class="panel left">
         <div class="panel-body">
+          <div class="scene-picker">
+            <label for="scene-selector">Scene</label>
+            <select id="scene-selector" name="sceneId" aria-label="Current scene"></select>
+          </div>
           <div class="toolbox">
             <div class="toolbox-title">Toolbox</div>
             <div class="toolbox-controls">
               <label class="tool-select">
                 Tool
                 <select id="edit-tool" name="editTool">
+                  <option value="select">Select</option>
                   <option value="wall">Wall</option>
                   <option value="erase">Erase</option>
                   <option value="player">Player</option>
@@ -90,6 +95,46 @@
           <h3>Inspector</h3>
           <div class="panel-body">
             <div id="editor-status" class="status-text">Create a level to preview it.</div>
+            <section class="property-inspector" aria-live="polite">
+              <h4 id="selected-object-name">No object selected</h4>
+              <label class="object-picker" for="object-selector">
+                Object
+                <select id="object-selector" aria-label="Select an object to inspect">
+                  <option value="">No object selected</option>
+                </select>
+              </label>
+              <form id="property-form" class="property-form" hidden>
+                <label data-property-group="position">
+                  X
+                  <input id="property-x" name="x" type="number" step="any" required />
+                </label>
+                <label data-property-group="position">
+                  Y
+                  <input id="property-y" name="y" type="number" step="any" required />
+                </label>
+                <label data-property-group="size">
+                  Size
+                  <input id="property-size" name="size" type="number" min="1" step="any" />
+                </label>
+                <label data-property-group="dimensions">
+                  Width
+                  <input id="property-width" name="width" type="number" min="1" step="any" />
+                </label>
+                <label data-property-group="dimensions">
+                  Height
+                  <input id="property-height" name="height" type="number" min="1" step="any" />
+                </label>
+                <label data-property-group="speed">
+                  Speed
+                  <input id="property-speed" name="speed" type="number" min="1" step="any" />
+                </label>
+                <label data-property-group="color">
+                  Color
+                  <input id="property-color" name="color" type="text" required />
+                </label>
+                <button type="submit">Apply Properties</button>
+              </form>
+            </section>
             <button id="export-json-button" type="button" class="export-button">Copy JSON</button>
             <button id="download-json-button" type="button" class="export-button">Download JSON</button>
             <label for="import-json-file" class="export-button file-button">Import JSON</label>

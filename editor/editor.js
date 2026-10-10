@@ -1,10 +1,77 @@
 import { getSampleGameData } from '../shared/sampleGameData.js';
-import { normalizeLevelData } from '../shared/levelSchema.js';
+import { normalizeLevelData, validateLevelData } from '../shared/levelSchema.js';
 import { normalizeProjectData } from '../shared/projectSchema.js';
 
 const DRAFT_KEY = 'editor-created-level';
 const PLAYTEST_KEY = 'editor-playtest-level';
 const MAX_HISTORY = 100;
+
+function rectanglesOverlap(first, second) {
+  return first.x < second.x + second.width
+    && first.x + first.width > second.x
+    && first.y < second.y + second.height
+    && first.y + first.height > second.y;
+}
+
+export function applyObjectProperties(levelData, selection, values) {
+  if (!selection || !['player', 'goal', 'wall'].includes(selection.type)) {
+    throw new Error('Select a player, goal, or wall first.');
+  }
+  const level = JSON.parse(JSON.stringify(levelData));
+  const target = selection.type === 'player'
+    ? level.player
+    : selection.type === 'goal'
+      ? level.goal
+      : level.obstacles[selection.index];
+  if (!target) throw new Error('The selected object no longer exists.');
+
+  const numericProperties = selection.type === 'player'
+    ? ['x', 'y', 'size', 'speed']
+    : ['x', 'y', 'width', 'height'];
+  numericProperties.forEach((property) => {
+    const value = Number(values[property]);
+    if (!Number.isFinite(value) || (value <= 0 && !['x', 'y'].includes(property))) {
+      throw new Error(`${property} must be a valid ${['x', 'y'].includes(property) ? 'coordinate' : 'positive number'}.`);
+    }
+    target[property] = value;
+  });
+
+  const color = String(values.color || '').trim();
+  const isHexColor = /^#(?:[\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(color);
+  const isBrowserColor = typeof CSS !== 'undefined' && CSS.supports('color', color);
+  if (!color || (!isHexColor && !isBrowserColor)) throw new Error('Enter a valid CSS color.');
+  target.color = color;
+
+  if (selection.type === 'wall') {
+    const tileSize = level.tiles?.size || 1;
+    if (numericProperties.some((property) => target[property] % tileSize !== 0)) {
+      throw new Error(`Wall position and dimensions must align to the ${tileSize}px tile grid.`);
+    }
+  }
+
+  const errors = validateLevelData(level);
+  if (errors.length) throw new Error(errors.join(' '));
+  const player = {
+    x: level.player.x,
+    y: level.player.y,
+    width: level.player.size,
+    height: level.player.size
+  };
+  if (selection.type === 'wall') {
+    const otherWalls = level.obstacles.filter((wall, index) => index !== selection.index);
+    if (otherWalls.some((wall) => rectanglesOverlap(target, wall))) {
+      throw new Error('Walls cannot overlap other walls.');
+    }
+    if (rectanglesOverlap(target, player) || rectanglesOverlap(target, level.goal)) {
+      throw new Error('Walls cannot overlap the player or goal.');
+    }
+  } else if (selection.type === 'player' && level.obstacles.some((wall) => rectanglesOverlap(player, wall))) {
+    throw new Error('The player cannot overlap a wall.');
+  } else if (selection.type === 'goal' && level.obstacles.some((wall) => rectanglesOverlap(level.goal, wall))) {
+    throw new Error('The goal cannot overlap a wall.');
+  }
+  return level;
+}
 
 export default class Editor {
   constructor() {
@@ -17,6 +84,7 @@ export default class Editor {
     this.currentSceneId = null;
     this.currentEntryPointId = null;
     this.currentLevel = null;
+    this.selectedObject = null;
     this.editTool = 'wall';
     this.isPointerDown = false;
     this.gestureSnapshot = null;
@@ -43,6 +111,9 @@ export default class Editor {
     document.getElementById('undo-button')?.addEventListener('click', () => this.undo());
     document.getElementById('redo-button')?.addEventListener('click', () => this.redo());
     document.getElementById('playtest-button')?.addEventListener('click', () => this.playtest());
+    document.getElementById('scene-selector')?.addEventListener('change', (event) => this.switchScene(event.target.value));
+    document.getElementById('object-selector')?.addEventListener('change', (event) => this.selectObjectFromControl(event.target.value));
+    document.getElementById('property-form')?.addEventListener('submit', (event) => this.applySelectedProperties(event));
 
     document.getElementById('edit-tool')?.addEventListener('change', (event) => {
       this.editTool = event.target.value;
@@ -96,7 +167,25 @@ export default class Editor {
 
   loadLevelData(data, message = 'Level loaded.') {
     const project = normalizeProjectData(data);
-    const scene = project.scenes.find((candidate) => candidate.id === project.startSceneId);
+    this.currentProject = project;
+    this.currentSceneId = null;
+    this.currentEntryPointId = null;
+    this.currentLevel = null;
+    this.activateScene(this.currentProject.startSceneId);
+    this.showStatus(message);
+  }
+
+  switchScene(sceneId) {
+    if (!this.currentProject || sceneId === this.currentSceneId) return;
+    this.activateScene(sceneId);
+    const scene = this.currentProject.scenes.find((candidate) => candidate.id === sceneId);
+    this.showStatus(`Editing scene "${scene.name}".`);
+  }
+
+  activateScene(sceneId) {
+    this.syncActiveSceneToProject();
+    const scene = this.currentProject.scenes.find((candidate) => candidate.id === sceneId);
+    if (!scene) throw new Error(`Scene "${sceneId}" does not exist in this project.`);
     const level = normalizeLevelData(scene.level);
     const entryPoint = scene.entryPoints[0];
     level.player.x = entryPoint.x;
@@ -114,17 +203,43 @@ export default class Editor {
     level.goal.x = Math.min(level.goal.x, level.viewport.width - level.goal.width);
     level.goal.y = Math.min(level.goal.y, level.viewport.height - level.goal.height);
     level.obstacles = this.rasterizeObstacles(level.obstacles, tiles);
-    this.currentProject = project;
     this.currentSceneId = scene.id;
     this.currentEntryPointId = entryPoint.id;
     this.currentLevel = level;
+    this.selectedObject = null;
     this.syncActiveSceneToProject();
     this.populateForm(level);
+    this.populateSceneSelector();
     this.resetHistory();
     this.renderCurrentLevel();
+    this.renderPropertyInspector();
     this.updateInspector();
     this.persistLevel();
-    this.showStatus(message);
+  }
+
+  populateSceneSelector() {
+    const selector = document.getElementById('scene-selector');
+    if (!selector || !this.currentProject) return;
+    selector.replaceChildren();
+    this.currentProject.scenes.forEach((scene) => {
+      const option = document.createElement('option');
+      option.value = scene.id;
+      option.textContent = scene.name;
+      selector.append(option);
+    });
+    selector.value = this.currentSceneId;
+  }
+
+  selectObjectFromControl(value) {
+    if (value === 'player' || value === 'goal') {
+      this.selectedObject = { type: value };
+    } else if (value.startsWith('wall:')) {
+      this.selectedObject = { type: 'wall', index: Number(value.slice(5)) };
+    } else {
+      this.selectedObject = null;
+    }
+    this.renderCurrentLevel();
+    this.renderPropertyInspector();
   }
 
   populateForm(data) {
@@ -228,24 +343,73 @@ export default class Editor {
 
   getWallCoordinates() {
     const tileSize = this.currentLevel?.tiles?.size || 1;
-    return new Set((this.currentLevel?.obstacles || []).map((wall) =>
-      `${Math.round(wall.x / tileSize)},${Math.round(wall.y / tileSize)}`));
+    const cells = new Set();
+    (this.currentLevel?.obstacles || []).forEach((wall) => {
+      const startX = Math.floor(wall.x / tileSize);
+      const startY = Math.floor(wall.y / tileSize);
+      const endX = Math.ceil((wall.x + wall.width) / tileSize);
+      const endY = Math.ceil((wall.y + wall.height) / tileSize);
+      for (let y = startY; y < endY; y += 1) {
+        for (let x = startX; x < endX; x += 1) cells.add(`${x},${y}`);
+      }
+    });
+    return cells;
   }
 
   cellFromPointer(event) {
+    const point = this.pointFromPointer(event);
+    if (!point) return null;
+    const { size, width, height } = this.currentLevel.tiles;
+    const x = Math.floor(point.x / size);
+    const y = Math.floor(point.y / size);
+    return x >= 0 && y >= 0 && x < width && y < height ? { x, y } : null;
+  }
+
+  pointFromPointer(event) {
     if (!this.canvas || !this.currentLevel) return null;
     const rect = this.canvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
-    const canvasX = (event.clientX - rect.left) * (this.canvas.width / rect.width);
-    const canvasY = (event.clientY - rect.top) * (this.canvas.height / rect.height);
-    const { size, width, height } = this.currentLevel.tiles;
-    const x = Math.floor(canvasX / size);
-    const y = Math.floor(canvasY / size);
-    return x >= 0 && y >= 0 && x < width && y < height ? { x, y } : null;
+    return {
+      x: (event.clientX - rect.left) * (this.canvas.width / rect.width),
+      y: (event.clientY - rect.top) * (this.canvas.height / rect.height)
+    };
+  }
+
+  selectAtPointer(event) {
+    const point = this.pointFromPointer(event);
+    if (!point) return;
+    const contains = (rectangle) => point.x >= rectangle.x && point.x <= rectangle.x + rectangle.width
+      && point.y >= rectangle.y && point.y <= rectangle.y + rectangle.height;
+    const player = {
+      x: this.currentLevel.player.x,
+      y: this.currentLevel.player.y,
+      width: this.currentLevel.player.size,
+      height: this.currentLevel.player.size
+    };
+    let selection = null;
+    if (contains(player)) selection = { type: 'player' };
+    else if (contains(this.currentLevel.goal)) selection = { type: 'goal' };
+    else {
+      for (let index = this.currentLevel.obstacles.length - 1; index >= 0; index -= 1) {
+        if (contains(this.currentLevel.obstacles[index])) {
+          selection = { type: 'wall', index };
+          break;
+        }
+      }
+    this.renderPropertyInspector();
+    }
+    this.selectedObject = selection;
+    this.renderCurrentLevel();
+    this.renderPropertyInspector();
+    this.showStatus(selection ? `Selected ${selection.type}.` : 'No object selected.');
   }
 
   beginGesture(event) {
     if (event.button !== 0 || !this.currentLevel) return;
+    if (this.editTool === 'select') {
+      this.selectAtPointer(event);
+      return;
+    }
     const cell = this.cellFromPointer(event);
     if (!cell) return;
     this.isPointerDown = true;
@@ -275,10 +439,12 @@ export default class Editor {
       const entity = this.currentLevel[this.editTool];
       entity.x = x * tileSize;
       entity.y = y * tileSize;
+      this.selectedObject = { type: this.editTool };
       const walls = this.getWallCoordinates();
       walls.delete(key);
       this.currentLevel.obstacles = this.wallObjectsFromCells(walls, tileSize);
     } else {
+      this.selectedObject = null;
       const walls = this.getWallCoordinates();
       if (this.editTool === 'erase') walls.delete(key);
       else walls.add(key);
@@ -339,6 +505,7 @@ export default class Editor {
     this.currentLevel = normalizeLevelData(JSON.parse(snapshot));
     this.populateForm(this.currentLevel);
     this.renderCurrentLevel();
+    this.renderPropertyInspector();
     this.updateInspector();
   }
 
@@ -387,6 +554,108 @@ export default class Editor {
     this.context.fillRect(goal.x, goal.y, goal.width, goal.height);
     this.context.fillStyle = player.color;
     this.context.fillRect(player.x, player.y, player.size, player.size);
+
+    const selected = this.getSelectedObject();
+    if (selected) {
+      const rectangle = this.selectedObject.type === 'player'
+        ? { x: selected.x, y: selected.y, width: selected.size, height: selected.size }
+        : selected;
+      this.context.save();
+      this.context.strokeStyle = '#0f766e';
+      this.context.lineWidth = 2;
+      this.context.setLineDash([4, 3]);
+      this.context.strokeRect(rectangle.x + 1, rectangle.y + 1, rectangle.width - 2, rectangle.height - 2);
+      this.context.restore();
+    }
+  }
+
+  getSelectedObject() {
+    if (!this.selectedObject || !this.currentLevel) return null;
+    if (this.selectedObject.type === 'player') return this.currentLevel.player;
+    if (this.selectedObject.type === 'goal') return this.currentLevel.goal;
+    if (this.selectedObject.type === 'wall') return this.currentLevel.obstacles[this.selectedObject.index] || null;
+    return null;
+  }
+
+  renderPropertyInspector() {
+    const form = document.getElementById('property-form');
+    const heading = document.getElementById('selected-object-name');
+    const selector = document.getElementById('object-selector');
+    if (!form || !heading) return;
+    const selected = this.getSelectedObject();
+    const type = selected ? this.selectedObject.type : null;
+    if (selector) {
+      selector.replaceChildren();
+      const emptyOption = document.createElement('option');
+      emptyOption.value = '';
+      emptyOption.textContent = 'No object selected';
+      selector.append(emptyOption);
+      [['player', 'Player'], ['goal', 'Goal']].forEach(([value, label]) => {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = label;
+        selector.append(option);
+      });
+      this.currentLevel.obstacles.forEach((wall, index) => {
+        const option = document.createElement('option');
+        option.value = `wall:${index}`;
+        option.textContent = `Wall ${index + 1} (${wall.x}, ${wall.y})`;
+        selector.append(option);
+      });
+      selector.value = this.selectedObject?.type === 'wall'
+        ? `wall:${this.selectedObject.index}`
+        : this.selectedObject?.type || '';
+    }
+    heading.textContent = type ? `Selected ${type}` : 'No object selected';
+    form.hidden = !selected;
+    if (!selected) return;
+
+    const visibleGroups = new Set(['position', 'color']);
+    if (type === 'player') {
+      visibleGroups.add('size');
+      visibleGroups.add('speed');
+    } else {
+      visibleGroups.add('dimensions');
+    }
+    document.querySelectorAll('[data-property-group]').forEach((group) => {
+      group.hidden = !visibleGroups.has(group.dataset.propertyGroup);
+    });
+
+    document.getElementById('property-x').value = selected.x;
+    document.getElementById('property-y').value = selected.y;
+    document.getElementById('property-color').value = selected.color;
+    if (type === 'player') {
+      document.getElementById('property-size').value = selected.size;
+      document.getElementById('property-speed').value = selected.speed;
+    } else {
+      document.getElementById('property-width').value = selected.width;
+      document.getElementById('property-height').value = selected.height;
+    }
+  }
+
+  applySelectedProperties(event) {
+    event.preventDefault();
+    const before = this.snapshot();
+    const values = {
+      x: document.getElementById('property-x').value,
+      y: document.getElementById('property-y').value,
+      color: document.getElementById('property-color').value
+    };
+    if (this.selectedObject?.type === 'player') {
+      values.size = document.getElementById('property-size').value;
+      values.speed = document.getElementById('property-speed').value;
+    } else {
+      values.width = document.getElementById('property-width').value;
+      values.height = document.getElementById('property-height').value;
+    }
+    try {
+      this.currentLevel = applyObjectProperties(this.currentLevel, this.selectedObject, values);
+      this.commitSnapshot(before);
+      this.finishEdit(`Updated ${this.selectedObject.type} properties.`);
+      this.renderPropertyInspector();
+    } catch (error) {
+      this.showStatus(`Properties not applied: ${error.message}`);
+    }
   }
 
   updateInspector() {

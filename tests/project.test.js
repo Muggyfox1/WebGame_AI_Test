@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import Editor from '../editor/editor.js';
+import Editor, { applyObjectProperties } from '../editor/editor.js';
 import { getSampleGameData } from '../shared/sampleGameData.js';
 import { normalizeLevelData, validateLevelData } from '../shared/levelSchema.js';
 import {
@@ -91,6 +91,130 @@ test('editor project sync preserves other scenes and project naming', () => {
   assert.equal(exported.scenes[0].level.player.x, 112);
   assert.equal(exported.scenes[0].entryPoints[0].x, 112);
   assert.equal(exported.scenes[1].level.player.x, secondLevel.player.x);
+});
+
+test('editor scene switching saves the current scene and loads the selected entry point', () => {
+  const firstLevel = getSampleGameData();
+  const secondLevel = getSampleGameData();
+  const project = normalizeProjectData({
+    projectVersion: 1,
+    id: 'editor-scene-test',
+    name: 'Scene Test',
+    startSceneId: 'village',
+    scenes: [
+      { id: 'village', name: 'Village', level: firstLevel, entryPoints: [{ id: 'start', x: 64, y: 64 }] },
+      { id: 'cave', name: 'Cave', level: secondLevel, entryPoints: [{ id: 'entrance', x: 96, y: 96 }] }
+    ]
+  });
+  const makeElement = () => ({
+    value: '',
+    hidden: false,
+    textContent: '',
+    dataset: {},
+    disabled: false,
+    replaceChildren() { this.options = []; },
+    append(option) { this.options.push(option); }
+  });
+  const elements = new Map([
+    ['scene-selector', makeElement()],
+    ['object-selector', makeElement()],
+    ['property-form', makeElement()],
+    ['selected-object-name', makeElement()],
+    ['undo-button', makeElement()],
+    ['redo-button', makeElement()]
+  ]);
+  const previousDocument = globalThis.document;
+  const previousStorage = window.localStorage;
+  globalThis.document = {
+    getElementById: (id) => elements.get(id) || null,
+    createElement: () => makeElement(),
+    querySelectorAll: () => []
+  };
+  window.localStorage = { setItem() {} };
+
+  try {
+    const editor = Object.create(Editor.prototype);
+    editor.currentProject = project;
+    editor.currentSceneId = 'village';
+    editor.currentEntryPointId = 'start';
+    editor.currentLevel = normalizeLevelData(firstLevel);
+    editor.canvas = null;
+    editor.context = null;
+    editor.jsonOutput = null;
+    editor.statusEl = makeElement();
+    editor.selectedObject = null;
+    editor.history = [];
+    editor.historyIndex = -1;
+
+    editor.switchScene('cave');
+
+    assert.equal(editor.currentSceneId, 'cave');
+    assert.equal(editor.currentEntryPointId, 'entrance');
+    assert.deepEqual(editor.currentLevel.player, { ...secondLevel.player, x: 96, y: 96 });
+    assert.equal(editor.currentProject.scenes[0].level.player.x, firstLevel.player.x);
+    assert.equal(elements.get('scene-selector').value, 'cave');
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+    if (previousStorage === undefined) delete window.localStorage;
+    else window.localStorage = previousStorage;
+  }
+});
+
+test('property edits are validated, immutable, and reject collisions', () => {
+  const level = normalizeLevelData(getSampleGameData());
+  const updated = applyObjectProperties(level, { type: 'player' }, {
+    x: 80,
+    y: 80,
+    size: 24,
+    speed: 260,
+    color: '#0f766e'
+  });
+  assert.equal(level.player.x, 64);
+  assert.equal(updated.player.x, 80);
+  assert.equal(updated.player.speed, 260);
+  assert.throws(() => applyObjectProperties(level, { type: 'player' }, {
+    x: 710,
+    y: 80,
+    size: 24,
+    speed: 260,
+    color: '#0f766e'
+  }), /inside the viewport/);
+  assert.throws(() => applyObjectProperties(level, { type: 'player' }, {
+    x: 144,
+    y: 80,
+    size: 24,
+    speed: 260,
+    color: '#0f766e'
+  }), /cannot overlap a wall/);
+});
+
+test('wall property edits must align to the tile grid and avoid overlap', () => {
+  const level = normalizeLevelData(getSampleGameData());
+  level.tiles = { size: 24, width: 30, height: 18 };
+  level.obstacles = [{ x: 24, y: 24, width: 24, height: 24, color: '#475569' }];
+  const updated = applyObjectProperties(level, { type: 'wall', index: 0 }, {
+    x: 48,
+    y: 24,
+    width: 24,
+    height: 24,
+    color: '#334155'
+  });
+  assert.equal(updated.obstacles[0].x, 48);
+  assert.throws(() => applyObjectProperties(level, { type: 'wall', index: 0 }, {
+    x: 49,
+    y: 24,
+    width: 24,
+    height: 24,
+    color: '#334155'
+  }), /align to the 24px tile grid/);
+  assert.throws(() => applyObjectProperties(level, { type: 'wall', index: 0 }, {
+    x: 72,
+    y: 72,
+    width: 24,
+    height: 24,
+    color: '#334155'
+  }), /overlap the player or goal/);
 });
 
 test('project rejects duplicate scene IDs and missing start scenes', () => {

@@ -4,7 +4,7 @@
 
 Move from basic project loading to complete multi-scene authoring and play, without coupling top-down and platformer movement into one controller. Keep the current sample level and JSON workflow working during the transition.
 
-**Current focus:** Step 2, editor property inspection.
+**Current focus:** Step 3, movement-model prototypes.
 
 ## Tasks
 
@@ -14,7 +14,7 @@ Move from basic project loading to complete multi-scene authoring and play, with
    - Retire the unused legacy `shared/gameData.js` model.
    - Migrate schema-v1 single-level data into a deterministic one-scene project.
 
-2. **Add an editor property inspector**
+2. **[Complete] Add an editor property inspector**
    - Add a scene list/selector so non-start scenes in imported projects can be previewed and edited without flattening the project.
    - Select the existing player, goal, or wall from the canvas.
    - Show typed editable properties for the selected object.
