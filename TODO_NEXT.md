@@ -1,52 +1,30 @@
-# Next Work: Project and Scene Foundations
+# Active Work Queue
 
-## Goal
+## Current State
 
-Move from basic project loading to complete multi-scene authoring and play, without coupling top-down and platformer movement into one controller. Keep the current sample level and JSON workflow working during the transition.
+- Versioned project/scene data with legacy-level migration, stable IDs, start-scene selection, and entry points.
+- Editor scene switching, object selection, typed property editing, validation, undo/redo, project import/export, and playtest handoff.
+- Separate top-down and platformer controllers, with two sample scenes and automated movement/round-trip tests.
+- Runtime save data has a validated shape, but is not yet written or restored by the engine.
 
-**Current focus:** Data-driven scene transitions and persistent runtime saves.
+## Next: Author and Connect Scenes
 
-## Tasks
+1. Add editor actions to create, duplicate, rename, and delete scenes. Prevent deleting the project's start scene without choosing a replacement.
+2. Allow editing the project's start scene and scene entry points in the UI; preserve IDs and validate bounds.
+3. Add validated scene-transition links between source exits/triggers and destination scene entry points.
+4. Add a built-in trigger/action that can request a transition. Keep scene loading separate from controller-specific movement.
+5. Persist versioned runtime saves independently from project JSON: current scene, entry point, player position, and world/scene flags.
+6. Define per-scene persistence and restart/respawn behavior, then test transitions, saves, unknown-scene recovery, and persistent versus reset state.
 
-1. **[Complete] Settle the data boundaries**
-   - Separate project/scene content from versioned runtime save data.
-   - Add stable project and scene IDs, a start scene, and validated scene entry points.
-   - Retire the unused legacy `shared/gameData.js` model.
-   - Migrate schema-v1 single-level data into a deterministic one-scene project.
+## Later
 
-2. **[Complete] Add an editor property inspector**
-   - Add a scene list/selector so non-start scenes in imported projects can be previewed and edited without flattening the project.
-   - Select the existing player, goal, or wall from the canvas.
-   - Show typed editable properties for the selected object.
-   - Validate bounds and numeric values, then update preview, undo/redo history, draft storage, and exported data together.
-   - Keep keyboard-accessible selection and editing available.
+- Expand entity types and editor inspection after stable scene IDs and transitions are in place.
+- Build top-down adventure and metroidvania vertical slices using the feature scope and acceptance criteria in [game-roadmap.md](game-roadmap.md).
+- Add combat, enemies, switches, inventory, abilities, bosses, assets, and other systems when required by those slices.
 
-3. **[Complete] Prototype both movement models**
-   - Create one compact top-down test scene using a dedicated top-down controller.
-   - Create one compact side-scrolling test scene using a separate platformer controller and gravity/collision rules.
-   - Reuse project, scene, tilemap, input-action, and asset infrastructure only where both prototypes need it.
-   - Keep genre-specific movement, camera tuning, and physics independent.
+## Guardrails
 
-4. **[Complete] Verify project round-tripping**
-   - Load both scenes in the editor, export the project, and load/playtest it in the engine.
-   - Confirm scene IDs and spawn points survive export/import, and that legacy single-level JSON still migrates correctly.
-   - Add regression tests for migrations, duplicate/missing IDs, inspector edits, and each controller's basic movement/collision behavior.
-
-## Next Phase
-
-1. Add validated scene-transition links between entry points and a built-in interaction/trigger action that can request a transition.
-2. Persist versioned runtime saves separately from project JSON, including the current scene, entry point, player position, and world/scene flags.
-3. Define how per-scene state is retained when leaving and revisiting a scene, and add restart/respawn behavior for each controller mode.
-4. Add tests for transition validation/execution, save round-trip, unknown-scene recovery, and persistent versus reset scene state.
-
-## Completion Criteria
-
-- Existing sample levels still load without manual conversion.
-- A project can contain and identify at least two scenes, with a configured start scene and entry points.
-- The editor can select and edit current object properties and undo/redo those edits.
-- Top-down and platforming prototypes run with separate controllers over the shared project format.
-- Automated checks cover the data migration and the key behavior of both prototypes.
-
-## Out of Scope for This Phase
-
-Do not build full combat, enemies, switches, inventory, boss fights, or complete game content yet. Establish the project/scene and controller boundaries first; add those systems in the genre vertical slices described in [game-roadmap.md](game-roadmap.md).
+- Keep authored project data separate from mutable runtime save data.
+- Keep top-down and platformer controllers independent.
+- Validate imported project data and preserve legacy single-level JSON support.
+- Add tests for each scene, transition, and save behavior before expanding content systems.

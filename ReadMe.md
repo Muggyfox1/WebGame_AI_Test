@@ -43,7 +43,7 @@ node --test tests/project.test.js
 
 ## Project Plans
 
-- [Editor and engine proposal](proposal.md): current implementation status and the next foundation work.
+- [Next implementation tasks](TODO_NEXT.md): current status and the immediate work queue.
 - [Long-term game roadmap](game-roadmap.md): shared systems and feature tracks for top-down adventures and side-scrolling metroidvanias.
 
-The engine currently has one keyboard top-down controller. Platformer physics, gameplay transitions, enemies, switches, inventory, and other genre systems remain planned; see [game-roadmap.md](game-roadmap.md).
+The engine currently has separate top-down and platformer movement controllers. Creating scenes in the editor, gameplay-triggered transitions, persistent saves, combat, enemies, switches, inventory, and other genre systems remain planned; see [TODO_NEXT.md](TODO_NEXT.md) and [game-roadmap.md](game-roadmap.md).
