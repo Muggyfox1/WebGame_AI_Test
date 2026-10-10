@@ -66,7 +66,7 @@ These are genre-level targets, not recreations of any particular commercial game
 - Extend the current schema in a backward-compatible way; add project and scene IDs before storing multiple scenes.
 - Write small playable prototypes using the same tilemap and scene format: one top-down room and one platforming room.
 - Compare controller, collision, camera, transition, and save requirements before choosing shared abstractions.
-- Define the project/scene/entity/save boundaries and migration strategy. Reconcile or retire the currently unused legacy `shared/gameData.js` model.
+- Define the project/scene/save boundaries and migration strategy; the unused legacy `shared/gameData.js` model has been retired.
 
 **Exit criteria:** both prototypes load from validated data, use distinct controllers, and share only the infrastructure that is actually common.
 

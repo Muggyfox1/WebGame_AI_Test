@@ -1,5 +1,6 @@
 import { getSampleGameData } from '../shared/sampleGameData.js';
 import { normalizeLevelData } from '../shared/levelSchema.js';
+import { normalizeProjectData } from '../shared/projectSchema.js';
 
 const DRAFT_KEY = 'editor-created-level';
 const PLAYTEST_KEY = 'editor-playtest-level';
@@ -12,6 +13,9 @@ export default class Editor {
     this.jsonOutput = document.getElementById('json-output');
     this.statusEl = document.getElementById('editor-status');
     this.context = this.canvas?.getContext('2d') ?? null;
+    this.currentProject = null;
+    this.currentSceneId = null;
+    this.currentEntryPointId = null;
     this.currentLevel = null;
     this.editTool = 'wall';
     this.isPointerDown = false;
@@ -78,7 +82,7 @@ export default class Editor {
       const raw = window.localStorage.getItem(DRAFT_KEY);
       if (!raw) return false;
       const data = JSON.parse(raw);
-      this.loadLevelData(data, `Restored draft "${data.meta?.name || 'Untitled Level'}".`);
+      this.loadLevelData(data, `Restored draft "${data.name || data.meta?.name || 'Untitled Level'}".`);
       return true;
     } catch (error) {
       this.showStatus(`Saved draft could not be restored: ${error.message}`);
@@ -91,7 +95,12 @@ export default class Editor {
   }
 
   loadLevelData(data, message = 'Level loaded.') {
-    const level = normalizeLevelData(data);
+    const project = normalizeProjectData(data);
+    const scene = project.scenes.find((candidate) => candidate.id === project.startSceneId);
+    const level = normalizeLevelData(scene.level);
+    const entryPoint = scene.entryPoints[0];
+    level.player.x = entryPoint.x;
+    level.player.y = entryPoint.y;
     const tileSize = Number(level.tiles?.size) || 20;
     const tiles = {
       size: tileSize,
@@ -105,7 +114,11 @@ export default class Editor {
     level.goal.x = Math.min(level.goal.x, level.viewport.width - level.goal.width);
     level.goal.y = Math.min(level.goal.y, level.viewport.height - level.goal.height);
     level.obstacles = this.rasterizeObstacles(level.obstacles, tiles);
+    this.currentProject = project;
+    this.currentSceneId = scene.id;
+    this.currentEntryPointId = entryPoint.id;
     this.currentLevel = level;
+    this.syncActiveSceneToProject();
     this.populateForm(level);
     this.resetHistory();
     this.renderCurrentLevel();
@@ -378,14 +391,34 @@ export default class Editor {
 
   updateInspector() {
     if (!this.currentLevel || !this.jsonOutput) return;
-    this.jsonOutput.textContent = JSON.stringify(this.currentLevel, null, 2);
-    this.jsonOutput.dataset.levelName = this.currentLevel.meta.name;
+    const project = this.getProjectData();
+    this.jsonOutput.textContent = JSON.stringify(project, null, 2);
+    this.jsonOutput.dataset.levelName = project.name;
+  }
+
+  syncActiveSceneToProject() {
+    if (!this.currentProject || !this.currentLevel) return;
+    this.currentProject.scenes = this.currentProject.scenes.map((scene) => {
+      if (scene.id !== this.currentSceneId) return scene;
+      return {
+        ...scene,
+        level: this.currentLevel,
+        entryPoints: scene.entryPoints.map((entryPoint) => entryPoint.id === this.currentEntryPointId
+          ? { ...entryPoint, x: this.currentLevel.player.x, y: this.currentLevel.player.y }
+          : entryPoint)
+      };
+    });
+  }
+
+  getProjectData() {
+    this.syncActiveSceneToProject();
+    return this.currentProject;
   }
 
   persistLevel() {
     if (!this.currentLevel) return;
     try {
-      window.localStorage.setItem(DRAFT_KEY, JSON.stringify(this.currentLevel));
+      window.localStorage.setItem(DRAFT_KEY, JSON.stringify(this.getProjectData()));
     } catch (error) {
       this.showStatus(`Draft could not be saved: ${error.message}`);
     }
@@ -394,8 +427,8 @@ export default class Editor {
   async copyLevelJson() {
     if (!this.currentLevel) return;
     try {
-      await navigator.clipboard.writeText(JSON.stringify(this.currentLevel, null, 2));
-      this.showStatus('Level JSON copied to clipboard.');
+      await navigator.clipboard.writeText(JSON.stringify(this.getProjectData(), null, 2));
+      this.showStatus('Project JSON copied to clipboard.');
     } catch {
       this.showStatus('Clipboard access is unavailable. Use Download JSON instead.');
     }
@@ -403,11 +436,12 @@ export default class Editor {
 
   downloadLevelJson() {
     if (!this.currentLevel) return;
-    const blob = new Blob([JSON.stringify(this.currentLevel, null, 2)], { type: 'application/json' });
+    const project = this.getProjectData();
+    const blob = new Blob([JSON.stringify(project, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `${this.currentLevel.meta.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'level'}.json`;
+    link.download = `${project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'project'}.json`;
     link.click();
     URL.revokeObjectURL(url);
     this.showStatus('Level JSON downloaded.');
@@ -428,7 +462,7 @@ export default class Editor {
   playtest() {
     if (!this.currentLevel) return;
     try {
-      window.localStorage.setItem(PLAYTEST_KEY, JSON.stringify(this.currentLevel));
+      window.localStorage.setItem(PLAYTEST_KEY, JSON.stringify(this.getProjectData()));
       window.open('../engine/index.html?playtest=1', '_blank', 'noopener');
       this.showStatus('Opened a playtest in a new tab.');
     } catch (error) {

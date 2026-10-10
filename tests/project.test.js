@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import Editor from '../editor/editor.js';
 import { getSampleGameData } from '../shared/sampleGameData.js';
 import { normalizeLevelData, validateLevelData } from '../shared/levelSchema.js';
+import {
+  createRuntimeSaveData,
+  normalizeProjectData,
+  normalizeRuntimeSaveData,
+  validateProjectData
+} from '../shared/projectSchema.js';
 
 globalThis.window = new EventTarget();
 globalThis.HTMLElement = class HTMLElement {};
@@ -12,6 +19,131 @@ test('legacy sample data validates and normalizes to schema version 1', () => {
   const sample = getSampleGameData();
   assert.deepEqual(validateLevelData(sample), []);
   assert.equal(normalizeLevelData(sample).schemaVersion, 1);
+});
+
+test('legacy level data migrates to a stable one-scene project', () => {
+  const project = normalizeProjectData(getSampleGameData());
+  assert.equal(project.projectVersion, 1);
+  assert.equal(project.id, 'sample-labyrinth-project');
+  assert.equal(project.startSceneId, 'main');
+  assert.equal(project.scenes[0].id, 'main');
+  assert.equal(project.scenes[0].entryPoints[0].id, 'start');
+  assert.equal(project.scenes[0].entryPoints[0].x, project.scenes[0].level.player.x);
+});
+
+test('engine loads a project start scene and switches by scene and entry point id', () => {
+  const firstLevel = getSampleGameData();
+  const secondLevel = getSampleGameData();
+  secondLevel.meta.name = 'Dungeon';
+  const project = {
+    projectVersion: 1,
+    id: 'two-room-project',
+    name: 'Two Room Test',
+    startSceneId: 'overworld',
+    scenes: [
+      {
+        id: 'overworld',
+        name: 'Overworld',
+        level: firstLevel,
+        entryPoints: [{ id: 'start', x: 64, y: 64 }]
+      },
+      {
+        id: 'dungeon',
+        name: 'Dungeon',
+        level: secondLevel,
+        entryPoints: [{ id: 'entrance', x: 96, y: 96 }]
+      }
+    ]
+  };
+  const engine = new Engine();
+  engine.loadGameData(project);
+  assert.equal(engine.currentSceneId, 'overworld');
+  engine.loadScene('dungeon', 'entrance');
+  assert.equal(engine.currentSceneId, 'dungeon');
+  assert.equal(engine.currentEntryPointId, 'entrance');
+  assert.deepEqual(engine.playerPosition, { x: 96, y: 96 });
+  engine.destroy();
+});
+
+test('editor project sync preserves other scenes and project naming', () => {
+  const firstLevel = getSampleGameData();
+  const secondLevel = getSampleGameData();
+  const project = normalizeProjectData({
+    projectVersion: 1,
+    id: 'editor-project',
+    name: 'My World',
+    startSceneId: 'village',
+    scenes: [
+      { id: 'village', name: 'Village', level: firstLevel, entryPoints: [{ id: 'start', x: 64, y: 64 }] },
+      { id: 'cave', name: 'Cave', level: secondLevel, entryPoints: [{ id: 'entrance', x: 96, y: 96 }] }
+    ]
+  });
+  const editor = Object.create(Editor.prototype);
+  editor.currentProject = project;
+  editor.currentSceneId = 'village';
+  editor.currentEntryPointId = 'start';
+  editor.currentLevel = normalizeLevelData(firstLevel);
+  editor.currentLevel.player.x = 112;
+
+  const exported = editor.getProjectData();
+  assert.equal(exported.name, 'My World');
+  assert.deepEqual(exported.scenes.map((scene) => scene.name), ['Village', 'Cave']);
+  assert.equal(exported.scenes[0].level.player.x, 112);
+  assert.equal(exported.scenes[0].entryPoints[0].x, 112);
+  assert.equal(exported.scenes[1].level.player.x, secondLevel.player.x);
+});
+
+test('project rejects duplicate scene IDs and missing start scenes', () => {
+  const level = getSampleGameData();
+  const project = {
+    projectVersion: 1,
+    id: 'bad-project',
+    name: 'Bad Project',
+    startSceneId: 'missing',
+    scenes: [
+      { id: 'room', name: 'Room A', level },
+      { id: 'room', name: 'Room B', level }
+    ]
+  };
+  const errors = validateProjectData(project);
+  assert.ok(errors.some((error) => error.includes('must be unique')));
+  assert.ok(errors.some((error) => error.includes('startSceneId')));
+  assert.throws(() => normalizeProjectData(project), /must be unique/);
+});
+
+test('project rejects missing scene IDs and duplicate entry-point IDs', () => {
+  const level = getSampleGameData();
+  const missingSceneId = {
+    projectVersion: 1,
+    id: 'missing-scene-id',
+    name: 'Invalid Project',
+    startSceneId: 'room',
+    scenes: [{ name: 'Room', level }]
+  };
+  assert.throws(() => normalizeProjectData(missingSceneId), /scenes\[0\]\.id must be a non-empty string/);
+
+  const duplicateEntryPointIds = {
+    projectVersion: 1,
+    id: 'duplicate-entry-points',
+    name: 'Invalid Project',
+    startSceneId: 'room',
+    scenes: [{
+      id: 'room',
+      name: 'Room',
+      level,
+      entryPoints: [{ id: 'start', x: 64, y: 64 }, { id: 'start', x: 96, y: 96 }]
+    }]
+  };
+  assert.throws(() => normalizeProjectData(duplicateEntryPointIds), /must be unique within its scene/);
+});
+
+test('runtime save data references a valid project scene and entry point', () => {
+  const project = normalizeProjectData(getSampleGameData());
+  const save = createRuntimeSaveData(project);
+  assert.equal(save.projectId, project.id);
+  assert.equal(save.currentSceneId, project.startSceneId);
+  assert.deepEqual(normalizeRuntimeSaveData(save, project), save);
+  assert.throws(() => normalizeRuntimeSaveData({ ...save, projectId: 'other' }, project), /different project/);
 });
 
 test('invalid bounds and unsupported schema versions are rejected', () => {

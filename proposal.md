@@ -7,25 +7,25 @@ This proposal tracks the next foundation work after the initial editor/runtime m
 ## Current Implementation
 
 - `shared/levelSchema.js` provides a shared schema v1 normalizer and validator. Unversioned legacy levels are accepted; unsupported explicit versions, malformed numeric data, and out-of-bounds objects are rejected.
-- The editor supports scaled-canvas pointer painting/erasing, player and goal placement, undo/redo, browser draft recovery, JSON file import/download, clipboard copy, and playtesting the current level in the engine.
-- The engine loads sample, imported, or editor playtest data; it has ready/running/paused/complete states, restart and pause controls, a keyboard top-down controller, bounded frame deltas, and axis-separated collision movement.
-- Five Node regression tests cover schema compatibility/rejection, preserving a running scene on invalid load, wall sliding, and completion behavior.
+- `shared/projectSchema.js` wraps legacy levels in a project, validates stable scene IDs and entry points, and defines runtime save data separately from authored content.
+- The editor supports scaled-canvas pointer painting/erasing, player and goal placement, undo/redo, browser draft recovery, project JSON import/download, clipboard copy, and playtesting the current project in the engine. It preserves imported scenes while editing the configured start scene.
+- The engine loads sample, legacy level, or project data, starts at the configured scene, and exposes scene loading by ID and entry point. It also has ready/running/paused/complete states, restart and pause controls, a keyboard top-down controller, bounded frame deltas, and axis-separated collision movement.
+- Eleven Node regression tests cover legacy migration, project/scene loading, editor project preservation, save-data references, ID validation, invalid-load preservation, wall sliding, and completion behavior.
 
 ## Remaining Foundation Work
 
 ### 1. Strengthen the Level and Project Model
 
-- Keep scene data and runtime save data separate. Evolve from the current one-level JSON to a project containing stable scene IDs, player entry points, scene transitions, and project metadata.
-- Define migration rules for future schema versions and test migration from current editor exports before changing the format.
-- Reconcile the unused `shared/gameData.js` `GameData`/`LevelData` model with the canonical scene contract, or remove it once references and compatibility needs are confirmed.
+- Add persistent runtime save/load behavior. Current runtime save structures are validated but are not yet persisted; future schema migrations need fixtures from current editor exports.
 - Add explicit entity IDs and an extensible type/property registry before scenes contain more than the current player, goal, and obstacles.
 
-**Exit criteria:** multiple scenes can be represented and validated without mixing authored data with mutable play state, and current sample/editor JSON still loads.
+**Exit criteria:** runtime save data can be persisted and restored independently, and stable entity IDs support edits and references across scenes.
 
 ### 2. Finish the Core Authoring Workflow
 
 - Replace the JSON-only inspector with selection and typed property editing for existing objects; expose their position, dimensions, appearance, and behavior settings.
-- Add confirmation/dirty-state feedback for replacing a draft, plus project-level save/recovery rather than a single-level draft.
+- Add scene selection and navigation so projects with multiple scenes can be authored in the editor, not only preserved and loaded by the engine.
+- Add confirmation and dirty-state feedback for replacing or modifying a draft; browser recovery already stores the full project.
 - Improve editor tests for scaled pointer coordinates, drag strokes, undo/redo branching, import errors, and draft recovery.
 - Add keyboard-accessible equivalents for canvas tools and verify layout and controls on narrow screens.
 - Keep asset browsing deferred until the project has a tileset/sprite asset contract to inspect and manipulate.
@@ -44,4 +44,4 @@ This proposal tracks the next foundation work after the initial editor/runtime m
 
 ## Delivery Strategy
 
-Implement project/scene identity and editor property inspection next, then build two small vertical slices that test the different movement and camera models. Use the detailed feature checklists and phase acceptance criteria in [game-roadmap.md](game-roadmap.md) to guide those slices. Add enemies, switches, inventory, bosses, and richer asset workflows only when a vertical slice requires them, so the shared runtime grows from tested use cases rather than speculative abstractions.
+Project/scene identity and format boundaries are now in place. Add editor property inspection next, then build two small vertical slices that test the different movement and camera models. Use the detailed feature checklists and phase acceptance criteria in [game-roadmap.md](game-roadmap.md) to guide those slices. Add enemies, switches, inventory, bosses, and richer asset workflows only when a vertical slice requires them, so the shared runtime grows from tested use cases rather than speculative abstractions.

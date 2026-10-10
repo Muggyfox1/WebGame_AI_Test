@@ -259,8 +259,12 @@
             }
         }
         const initialData = playtestData || getSampleGameData();
+        const playtestName = initialData.name
+            || initialData.meta?.name
+            || initialData.scenes?.find((scene) => scene.id === initialData.startSceneId)?.name
+            || 'Untitled Project';
         loadScene(initialData, playtestData
-            ? `Playtesting "${initialData.meta?.name || 'Untitled Level'}".`
+            ? `Playtesting "${playtestName}".`
             : `Loaded sample level "${initialData.meta.name}".`);
         window.addEventListener('beforeunload', () => engine.destroy());
     </script>

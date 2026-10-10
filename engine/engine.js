@@ -1,10 +1,14 @@
 import KeyboardTopDownController from './controllers/keyboardTopDownController.js';
 import { normalizeLevelData } from '../shared/levelSchema.js';
+import { normalizeProjectData } from '../shared/projectSchema.js';
 
 export default class Engine {
     constructor(canvas = null) {
         this.canvas = canvas;
         this.context = this.canvas?.getContext('2d') ?? null;
+        this.projectData = null;
+        this.currentSceneId = null;
+        this.currentEntryPointId = null;
         this.gameData = null;
         this.controller = new KeyboardTopDownController();
         this.state = 'ready';
@@ -26,12 +30,43 @@ export default class Engine {
     }
 
     loadGameData(data) {
-        const normalized = normalizeLevelData(data);
+        const project = normalizeProjectData(data);
+        const scene = project.scenes.find((candidate) => candidate.id === project.startSceneId);
+        const entryPoint = scene.entryPoints[0];
+        const normalized = this.createSceneRuntimeData(scene, entryPoint);
         this.stop();
+        this.projectData = project;
+        this.currentSceneId = scene.id;
+        this.currentEntryPointId = entryPoint.id;
         this.gameData = normalized;
         this.resetRuntimeState();
         this.syncCanvasSize();
         this.render();
+    }
+
+    loadScene(sceneId, entryPointId = null) {
+        if (!this.projectData) throw new Error('Load a project before changing scenes.');
+        const scene = this.projectData.scenes.find((candidate) => candidate.id === sceneId);
+        if (!scene) throw new Error(`Scene "${sceneId}" does not exist in this project.`);
+        const entryPoint = scene.entryPoints.find((candidate) => candidate.id === entryPointId)
+            || (entryPointId === null ? scene.entryPoints[0] : null);
+        if (!entryPoint) throw new Error(`Entry point "${entryPointId}" does not exist in scene "${sceneId}".`);
+
+        const normalized = this.createSceneRuntimeData(scene, entryPoint);
+        this.stop();
+        this.currentSceneId = scene.id;
+        this.currentEntryPointId = entryPoint.id;
+        this.gameData = normalized;
+        this.resetRuntimeState();
+        this.syncCanvasSize();
+        this.render();
+    }
+
+    createSceneRuntimeData(scene, entryPoint) {
+        const level = normalizeLevelData(scene.level);
+        level.player.x = entryPoint.x;
+        level.player.y = entryPoint.y;
+        return level;
     }
 
     resetRuntimeState() {
