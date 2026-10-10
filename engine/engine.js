@@ -1,64 +1,19 @@
+import KeyboardTopDownController from './controllers/keyboardTopDownController.js';
+import { normalizeLevelData } from '../shared/levelSchema.js';
+
 export default class Engine {
     constructor(canvas = null) {
         this.canvas = canvas;
         this.context = this.canvas?.getContext('2d') ?? null;
         this.gameData = null;
+        this.controller = new KeyboardTopDownController();
+        this.state = 'ready';
         this.isRunning = false;
         this.lastFrameTime = 0;
-        this.input = {
-            up: false,
-            down: false,
-            left: false,
-            right: false
-        };
+        this.frameRequest = null;
         this.playerPosition = { x: 0, y: 0 };
         this.hasWon = false;
         this.statusMessage = 'Loading game data...';
-        this.boundHandleKeyDown = this.handleKeyDown.bind(this);
-        this.boundHandleKeyUp = this.handleKeyUp.bind(this);
-        this.bindInput();
-        console.log('Engine initialized');
-    }
-
-    bindInput() {
-        window.addEventListener('keydown', this.boundHandleKeyDown);
-        window.addEventListener('keyup', this.boundHandleKeyUp);
-    }
-
-    handleKeyDown(event) {
-        const key = event.key.toLowerCase();
-        if (key === 'arrowup' || key === 'w') {
-            this.input.up = true;
-        }
-        if (key === 'arrowdown' || key === 's') {
-            this.input.down = true;
-        }
-        if (key === 'arrowleft' || key === 'a') {
-            this.input.left = true;
-        }
-        if (key === 'arrowright' || key === 'd') {
-            this.input.right = true;
-        }
-
-        if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd'].includes(key)) {
-            event.preventDefault();
-        }
-    }
-
-    handleKeyUp(event) {
-        const key = event.key.toLowerCase();
-        if (key === 'arrowup' || key === 'w') {
-            this.input.up = false;
-        }
-        if (key === 'arrowdown' || key === 's') {
-            this.input.down = false;
-        }
-        if (key === 'arrowleft' || key === 'a') {
-            this.input.left = false;
-        }
-        if (key === 'arrowright' || key === 'd') {
-            this.input.right = false;
-        }
     }
 
     setCanvas(canvas) {
@@ -71,106 +26,19 @@ export default class Engine {
     }
 
     loadGameData(data) {
+        const normalized = normalizeLevelData(data);
         this.stop();
-        this.gameData = this.normalizeGameData(data);
+        this.gameData = normalized;
         this.resetRuntimeState();
         this.syncCanvasSize();
         this.render();
-        console.log('Game data loaded:', this.gameData);
-    }
-
-    normalizeGameData(data) {
-        const fallback = {
-            meta: {
-                name: 'Starter Level',
-                description: 'A simple level placeholder.',
-                source: 'sample'
-            },
-            viewport: {
-                width: 720,
-                height: 420
-            },
-            player: {
-                x: 64,
-                y: 64,
-                size: 24,
-                speed: 220,
-                color: '#2563eb'
-            },
-            goal: {
-                x: 620,
-                y: 320,
-                width: 36,
-                height: 36,
-                color: '#f59e0b'
-            },
-            obstacles: [],
-            palette: {
-                background: '#eef4ff',
-                border: '#cbd5e1',
-                text: '#0f172a',
-                wall: '#475569'
-            }
-        };
-
-        if (!data || typeof data !== 'object') {
-            return fallback;
-        }
-
-        const viewport = data.viewport || {};
-        const player = data.player || {};
-        const goal = data.goal || {};
-        const obstacles = Array.isArray(data.obstacles) ? data.obstacles : [];
-        const palette = data.palette || {};
-
-        const width = Number(viewport.width ?? data.width ?? fallback.viewport.width) || fallback.viewport.width;
-        const height = Number(viewport.height ?? data.height ?? fallback.viewport.height) || fallback.viewport.height;
-
-        return {
-            ...fallback,
-            ...data,
-            meta: {
-                ...fallback.meta,
-                ...(data.meta || {})
-            },
-            viewport: {
-                width,
-                height
-            },
-            player: {
-                ...fallback.player,
-                ...player,
-                x: Number(player.x ?? fallback.player.x),
-                y: Number(player.y ?? fallback.player.y),
-                size: Number(player.size ?? fallback.player.size),
-                speed: Number(player.speed ?? fallback.player.speed)
-            },
-            goal: {
-                ...fallback.goal,
-                ...goal,
-                x: Number(goal.x ?? fallback.goal.x),
-                y: Number(goal.y ?? fallback.goal.y),
-                width: Number(goal.width ?? fallback.goal.width),
-                height: Number(goal.height ?? fallback.goal.height)
-            },
-            obstacles: obstacles.map((obstacle) => ({
-                x: Number(obstacle.x ?? 0),
-                y: Number(obstacle.y ?? 0),
-                width: Number(obstacle.width ?? 24),
-                height: Number(obstacle.height ?? 24),
-                color: obstacle.color ?? palette.wall ?? fallback.palette.wall
-            })),
-            palette: {
-                ...fallback.palette,
-                ...palette
-            }
-        };
     }
 
     resetRuntimeState() {
         const player = this.gameData.player;
         this.playerPosition = { x: player.x, y: player.y };
         this.hasWon = false;
+        this.state = 'ready';
         this.statusMessage = `Use arrow keys or WASD to reach the goal.`;
         this.lastFrameTime = performance.now();
     }
@@ -181,20 +49,47 @@ export default class Engine {
             return;
         }
 
-        if (this.isRunning) {
-            console.log('Engine already running.');
-            return;
-        }
-
+        if (this.isRunning || this.state === 'complete') return;
         this.isRunning = true;
+        this.state = 'running';
+        this.statusMessage = 'Use arrow keys or WASD to reach the goal.';
         this.lastFrameTime = performance.now();
         this._runLoop();
-
-        console.log('Engine started');
     }
 
     stop() {
         this.isRunning = false;
+        if (this.frameRequest !== null) {
+            cancelAnimationFrame(this.frameRequest);
+            this.frameRequest = null;
+        }
+        if (this.state === 'running') this.state = 'ready';
+    }
+
+    pause() {
+        if (this.state !== 'running') return;
+        this.isRunning = false;
+        this.state = 'paused';
+        if (this.frameRequest !== null) {
+            cancelAnimationFrame(this.frameRequest);
+            this.frameRequest = null;
+        }
+        this.controller.reset();
+        this.statusMessage = 'Paused.';
+        this.render();
+    }
+
+    restart() {
+        if (!this.gameData) return;
+        this.stop();
+        this.resetRuntimeState();
+        this.render();
+        this.start();
+    }
+
+    destroy() {
+        this.stop();
+        this.controller.destroy();
     }
 
     _runLoop() {
@@ -202,16 +97,18 @@ export default class Engine {
             return;
         }
 
-        requestAnimationFrame((timestamp) => {
-            const deltaTime = timestamp - this.lastFrameTime;
+        this.frameRequest = requestAnimationFrame((timestamp) => {
+            this.frameRequest = null;
+            if (!this.isRunning) return;
+            const deltaTime = Math.min(timestamp - this.lastFrameTime, 50);
             this.lastFrameTime = timestamp;
             this.update(deltaTime);
-            this._runLoop();
+            if (this.isRunning) this._runLoop();
         });
     }
 
     update(deltaTime) {
-        if (!this.gameData) {
+        if (!this.gameData || this.state !== 'running') {
             return;
         }
 
@@ -222,45 +119,26 @@ export default class Engine {
     movePlayer(deltaTime) {
         const player = this.gameData.player;
         const moveDistance = player.speed * (deltaTime / 1000);
-        let dx = 0;
-        let dy = 0;
-
-        if (this.input.left) {
-            dx -= 1;
-        }
-        if (this.input.right) {
-            dx += 1;
-        }
-        if (this.input.up) {
-            dy -= 1;
-        }
-        if (this.input.down) {
-            dy += 1;
-        }
-
-        if (dx !== 0 || dy !== 0) {
-            const magnitude = Math.hypot(dx, dy) || 1;
-            const nextX = this.playerPosition.x + (dx / magnitude) * moveDistance;
-            const nextY = this.playerPosition.y + (dy / magnitude) * moveDistance;
-
-            if (!this.isColliding(nextX, nextY, player.size)) {
-                this.playerPosition = {
-                    x: nextX,
-                    y: nextY
-                };
-            }
-        }
+        const direction = this.controller.getDirection();
+        const viewport = this.gameData.viewport;
+        const nextX = Math.min(Math.max(0, this.playerPosition.x + direction.x * moveDistance), viewport.width - player.size);
+        if (!this.isColliding(nextX, this.playerPosition.y, player.size)) this.playerPosition.x = nextX;
+        const nextY = Math.min(Math.max(0, this.playerPosition.y + direction.y * moveDistance), viewport.height - player.size);
+        if (!this.isColliding(this.playerPosition.x, nextY, player.size)) this.playerPosition.y = nextY;
 
         if (this.isInsideGoal(this.playerPosition.x, this.playerPosition.y, player.size)) {
             this.hasWon = true;
+            this.isRunning = false;
+            this.state = 'complete';
+            this.controller.reset();
             this.statusMessage = 'You reached the goal!';
         }
     }
 
     isColliding(x, y, size) {
         const viewport = this.gameData.viewport;
-        const left = Math.min(Math.max(x, 0), viewport.width - size);
-        const top = Math.min(Math.max(y, 0), viewport.height - size);
+        const left = x;
+        const top = y;
         const right = left + size;
         const bottom = top + size;
 
@@ -336,7 +214,7 @@ export default class Engine {
             this.context.font = 'bold 24px Arial';
             this.context.fillText('Goal reached!', viewport.width / 2 - 70, viewport.height / 2 - 10);
             this.context.font = '14px Arial';
-            this.context.fillText('Press the sample button to play again.', viewport.width / 2 - 95, viewport.height / 2 + 16);
+            this.context.fillText('Use Restart to play again.', viewport.width / 2 - 85, viewport.height / 2 + 16);
         } else {
             this.context.fillStyle = palette.text;
             this.context.font = '12px Arial';

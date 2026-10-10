@@ -40,7 +40,12 @@
         <div class="tab-content" id="scene">
           <div class="toolbar">
             <span>Scene preview</span>
-            <button id="refresh-preview-button" type="button">Refresh Preview</button>
+            <div class="toolbar-actions">
+              <button id="undo-button" type="button" title="Undo (Ctrl+Z)" disabled>Undo</button>
+              <button id="redo-button" type="button" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
+              <button id="refresh-preview-button" type="button">Refresh Preview</button>
+              <button id="playtest-button" type="button">Playtest</button>
+            </div>
           </div>
           <div class="canvas-shell">
             <canvas id="editor-canvas"></canvas>
@@ -86,6 +91,9 @@
           <div class="panel-body">
             <div id="editor-status" class="status-text">Create a level to preview it.</div>
             <button id="export-json-button" type="button" class="export-button">Copy JSON</button>
+            <button id="download-json-button" type="button" class="export-button">Download JSON</button>
+            <label for="import-json-file" class="export-button file-button">Import JSON</label>
+            <input id="import-json-file" type="file" accept="application/json,.json" class="visually-hidden" />
             <pre id="json-output" class="json-output"></pre>
           </div>
         </aside>

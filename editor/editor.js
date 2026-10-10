@@ -1,4 +1,9 @@
 import { getSampleGameData } from '../shared/sampleGameData.js';
+import { normalizeLevelData } from '../shared/levelSchema.js';
+
+const DRAFT_KEY = 'editor-created-level';
+const PLAYTEST_KEY = 'editor-playtest-level';
+const MAX_HISTORY = 100;
 
 export default class Editor {
   constructor() {
@@ -9,11 +14,16 @@ export default class Editor {
     this.context = this.canvas?.getContext('2d') ?? null;
     this.currentLevel = null;
     this.editTool = 'wall';
+    this.isPointerDown = false;
+    this.gestureSnapshot = null;
+    this.lastPaintedCell = null;
+    this.history = [];
+    this.historyIndex = -1;
   }
 
   init() {
     this.bindEvents();
-    this.loadSampleLevel();
+    if (!this.restoreDraft()) this.loadSampleLevel();
   }
 
   bindEvents() {
@@ -21,232 +31,320 @@ export default class Editor {
       event.preventDefault();
       this.createLevel();
     });
-
-    document.getElementById('load-sample-button')?.addEventListener('click', () => {
-      this.loadSampleLevel();
-    });
-
-    document.getElementById('refresh-preview-button')?.addEventListener('click', () => {
-      this.renderCurrentLevel();
-    });
-
-    document.getElementById('export-json-button')?.addEventListener('click', () => {
-      this.exportLevelJson();
-    });
+    document.getElementById('load-sample-button')?.addEventListener('click', () => this.loadSampleLevel());
+    document.getElementById('refresh-preview-button')?.addEventListener('click', () => this.renderCurrentLevel());
+    document.getElementById('export-json-button')?.addEventListener('click', () => this.copyLevelJson());
+    document.getElementById('download-json-button')?.addEventListener('click', () => this.downloadLevelJson());
+    document.getElementById('import-json-file')?.addEventListener('change', (event) => this.importLevelFile(event));
+    document.getElementById('undo-button')?.addEventListener('click', () => this.undo());
+    document.getElementById('redo-button')?.addEventListener('click', () => this.redo());
+    document.getElementById('playtest-button')?.addEventListener('click', () => this.playtest());
 
     document.getElementById('edit-tool')?.addEventListener('change', (event) => {
       this.editTool = event.target.value;
       this.showStatus(`Tool set to ${this.editTool}.`);
     });
+    document.getElementById('place-player-button')?.addEventListener('click', () => this.setTool('player'));
+    document.getElementById('place-goal-button')?.addEventListener('click', () => this.setTool('goal'));
 
-    document.getElementById('place-player-button')?.addEventListener('click', () => {
-      this.editTool = 'player';
-      document.getElementById('edit-tool').value = 'player';
-      this.showStatus('Click the preview to place the player.');
-    });
-
-    document.getElementById('place-goal-button')?.addEventListener('click', () => {
-      this.editTool = 'goal';
-      document.getElementById('edit-tool').value = 'goal';
-      this.showStatus('Click the preview to place the goal.');
-    });
-
-    this.canvas?.addEventListener('click', (event) => {
-      this.handleCanvasClick(event);
-    });
+    this.canvas?.addEventListener('pointerdown', (event) => this.beginGesture(event));
+    this.canvas?.addEventListener('pointermove', (event) => this.continueGesture(event));
+    this.canvas?.addEventListener('pointerup', () => this.finishGesture());
+    this.canvas?.addEventListener('pointercancel', () => this.finishGesture());
+    window.addEventListener('pointerup', () => this.finishGesture());
+    window.addEventListener('keydown', (event) => this.handleHistoryShortcut(event));
   }
 
-  openScene(sceneName) {
-    console.log(`Opening scene: ${sceneName}`);
+  setTool(tool) {
+    this.editTool = tool;
+    const select = document.getElementById('edit-tool');
+    if (select) select.value = tool;
+    this.showStatus(tool === 'player' || tool === 'goal'
+      ? `Click the preview to place the ${tool}.`
+      : `Tool set to ${tool}.`);
+  }
+
+  handleHistoryShortcut(event) {
+    const target = event.target;
+    if (target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) return;
+    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'z') return;
+    event.preventDefault();
+    if (event.shiftKey) this.redo();
+    else this.undo();
+  }
+
+  restoreDraft() {
+    try {
+      const raw = window.localStorage.getItem(DRAFT_KEY);
+      if (!raw) return false;
+      const data = JSON.parse(raw);
+      this.loadLevelData(data, `Restored draft "${data.meta?.name || 'Untitled Level'}".`);
+      return true;
+    } catch (error) {
+      this.showStatus(`Saved draft could not be restored: ${error.message}`);
+      return false;
+    }
   }
 
   loadSampleLevel() {
-    const sample = getSampleGameData();
-    this.populateForm(sample);
-    this.currentLevel = this.buildLevelFromForm();
-    this.currentLevel.obstacles = this.createDefaultBorder(this.currentLevel);
+    this.loadLevelData(getSampleGameData(), 'Loaded the sample level.');
+  }
+
+  loadLevelData(data, message = 'Level loaded.') {
+    const level = normalizeLevelData(data);
+    const tileSize = Number(level.tiles?.size) || 20;
+    const tiles = {
+      size: tileSize,
+      width: Number(level.tiles?.width) || Math.max(1, Math.ceil(level.viewport.width / tileSize)),
+      height: Number(level.tiles?.height) || Math.max(1, Math.ceil(level.viewport.height / tileSize))
+    };
+    level.tiles = tiles;
+    level.viewport = { width: tiles.width * tileSize, height: tiles.height * tileSize };
+    level.player.x = Math.min(level.player.x, level.viewport.width - level.player.size);
+    level.player.y = Math.min(level.player.y, level.viewport.height - level.player.size);
+    level.goal.x = Math.min(level.goal.x, level.viewport.width - level.goal.width);
+    level.goal.y = Math.min(level.goal.y, level.viewport.height - level.goal.height);
+    level.obstacles = this.rasterizeObstacles(level.obstacles, tiles);
+    this.currentLevel = level;
+    this.populateForm(level);
+    this.resetHistory();
     this.renderCurrentLevel();
     this.updateInspector();
-    this.showStatus(`Loaded sample level "${this.currentLevel.meta.name}".`);
+    this.persistLevel();
+    this.showStatus(message);
   }
 
   populateForm(data) {
-    const viewport = data.viewport || {};
-    const tileSize = data.tiles?.size || 16;
-
-    document.getElementById('level-name').value = data.meta?.name || 'Starter Level';
-    document.getElementById('level-description').value = data.meta?.description || 'A handcrafted starter scene.';
-    document.getElementById('level-width').value = data.tiles?.width || Math.round(viewport.width / tileSize) || 12;
-    document.getElementById('level-height').value = data.tiles?.height || Math.round(viewport.height / tileSize) || 8;
-    document.getElementById('tile-size').value = tileSize;
+    const setValue = (id, value) => {
+      const input = document.getElementById(id);
+      if (input) input.value = value;
+    };
+    setValue('level-name', data.meta?.name || 'Starter Level');
+    setValue('level-description', data.meta?.description || 'A handcrafted starter scene.');
+    setValue('level-width', data.tiles?.width || 12);
+    setValue('level-height', data.tiles?.height || 8);
+    setValue('tile-size', data.tiles?.size || 16);
   }
 
   createLevel() {
-    this.currentLevel = this.buildLevelFromForm();
-    this.currentLevel.obstacles = this.createDefaultBorder(this.currentLevel);
-    this.renderCurrentLevel();
-    this.updateInspector();
-    this.persistLevel();
-    this.showStatus(`Level "${this.currentLevel.meta.name}" created.`);
-  }
-
-  handleCanvasClick(event) {
-    if (!this.currentLevel) {
-      return;
-    }
-
-    const rect = this.canvas.getBoundingClientRect();
-    const tileSize = this.currentLevel.tiles.size;
-    const x = Math.floor((event.clientX - rect.left) / tileSize);
-    const y = Math.floor((event.clientY - rect.top) / tileSize);
-
-    if (x < 0 || y < 0 || x >= this.currentLevel.tiles.width || y >= this.currentLevel.tiles.height) {
-      return;
-    }
-
-    const coordKey = `${x},${y}`;
-    const currentWalls = this.getWallCoordinates();
-
-    if (this.editTool === 'erase') {
-      const remaining = currentWalls.filter((entry) => entry !== coordKey);
-      this.setWallCoordinates(remaining);
-      this.showStatus(`Erased tile ${coordKey}.`);
-    } else if (this.editTool === 'player') {
-      this.currentLevel = this.buildLevelFromForm();
-      this.currentLevel.player.x = x * this.currentLevel.tiles.size;
-      this.currentLevel.player.y = y * this.currentLevel.tiles.size;
-      this.showStatus(`Player placed at tile ${coordKey}.`);
-    } else if (this.editTool === 'goal') {
-      this.currentLevel = this.buildLevelFromForm();
-      this.currentLevel.goal.x = x * this.currentLevel.tiles.size;
-      this.currentLevel.goal.y = y * this.currentLevel.tiles.size;
-      this.showStatus(`Goal placed at tile ${coordKey}.`);
-    } else {
-      if (!currentWalls.includes(coordKey)) {
-        currentWalls.push(coordKey);
-      }
-      this.setWallCoordinates(currentWalls);
-      this.showStatus(`Placed wall at ${coordKey}.`);
-    }
-
-    if (this.editTool !== 'player' && this.editTool !== 'goal') {
-      this.currentLevel = this.buildLevelFromForm();
-      this.currentLevel.obstacles = this.createDefaultBorder(this.currentLevel);
-    }
-    this.renderCurrentLevel();
-    this.updateInspector();
-    this.persistLevel();
-  }
-
-  getWallCoordinates() {
-    return Array.isArray(this.currentLevel?.obstacles)
-      ? this.currentLevel.obstacles.map((obstacle) => `${Math.round(obstacle.x / this.currentLevel.tiles.size)},${Math.round(obstacle.y / this.currentLevel.tiles.size)}`)
-      : [];
-  }
-
-  setWallCoordinates(coordinates) {
-    const walls = coordinates.map((entry) => {
-      const [xText, yText] = entry.split(',');
-      const x = Number(xText);
-      const y = Number(yText);
-      return {
-        x: x * this.currentLevel.tiles.size,
-        y: y * this.currentLevel.tiles.size,
-        width: this.currentLevel.tiles.size,
-        height: this.currentLevel.tiles.size,
-        color: '#475569'
-      };
-    });
-    this.currentLevel.obstacles = walls;
+    const before = this.snapshot();
+    const level = this.buildLevelFromForm();
+    if (!this.currentLevel) level.obstacles = this.createDefaultBorder(level);
+    this.currentLevel = level;
+    this.commitSnapshot(before);
+    this.finishEdit(`Level "${level.meta.name}" updated.`);
   }
 
   buildLevelFromForm() {
-    const width = Number(document.getElementById('level-width').value || 12);
-    const height = Number(document.getElementById('level-height').value || 8);
-    const tileSize = Number(document.getElementById('tile-size').value || 16);
-    const name = document.getElementById('level-name').value.trim() || 'Untitled Level';
-    const description = document.getElementById('level-description').value.trim() || 'A new level.';
+    const readNumber = (id, fallback) => {
+      const value = Number(document.getElementById(id)?.value);
+      return Number.isFinite(value) && value > 0 ? value : fallback;
+    };
+    const width = Math.min(80, Math.max(2, Math.floor(readNumber('level-width', 12))));
+    const height = Math.min(60, Math.max(2, Math.floor(readNumber('level-height', 8))));
+    const tileSize = Math.min(128, Math.max(8, Math.floor(readNumber('tile-size', 16))));
+    const name = document.getElementById('level-name')?.value.trim() || 'Untitled Level';
+    const description = document.getElementById('level-description')?.value.trim() || 'A new level.';
+    const viewport = { width: width * tileSize, height: height * tileSize };
+    const previous = this.currentLevel;
+    const playerSize = Math.min(previous?.player?.size || Math.max(12, tileSize * 0.6), tileSize);
+    const goalSize = Math.min(previous?.goal?.width || tileSize, tileSize);
     const player = {
-      x: (this.currentLevel?.player?.x ?? 1 * tileSize),
-      y: (this.currentLevel?.player?.y ?? 1 * tileSize),
-      size: Math.max(16, Math.round(tileSize * 0.5)),
-      speed: 220,
-      color: '#2563eb'
+      ...(previous?.player || {}),
+      x: Math.min(Math.max(0, previous?.player?.x ?? tileSize), viewport.width - playerSize),
+      y: Math.min(Math.max(0, previous?.player?.y ?? tileSize), viewport.height - playerSize),
+      size: playerSize,
+      speed: previous?.player?.speed || 220,
+      color: previous?.player?.color || '#2563eb'
     };
     const goal = {
-      x: (this.currentLevel?.goal?.x ?? 10 * tileSize),
-      y: (this.currentLevel?.goal?.y ?? 6 * tileSize),
-      width: tileSize,
-      height: tileSize,
-      color: '#f59e0b'
+      ...(previous?.goal || {}),
+      x: Math.min(Math.max(0, previous?.goal?.x ?? viewport.width - tileSize * 2), viewport.width - goalSize),
+      y: Math.min(Math.max(0, previous?.goal?.y ?? viewport.height - tileSize * 2), viewport.height - goalSize),
+      width: goalSize,
+      height: Math.min(previous?.goal?.height || goalSize, tileSize),
+      color: previous?.goal?.color || '#f59e0b'
     };
-    const walls = this.parseWallTiles(tileSize, width, height);
-
+    const tiles = { size: tileSize, width, height };
     return {
-      meta: {
-        name,
-        description,
-        source: 'editor',
-        author: 'Editor'
-      },
-      viewport: {
-        width: width * tileSize,
-        height: height * tileSize
-      },
+      schemaVersion: 1,
+      meta: { name, description, source: 'editor', author: 'Editor' },
+      viewport,
       player,
       goal,
-      obstacles: walls,
-      palette: {
-        background: '#eef4ff',
-        border: '#cbd5e1',
-        text: '#0f172a',
-        wall: '#475569'
-      },
-      tiles: {
-        size: tileSize,
-        width,
-        height
-      }
+      obstacles: this.rasterizeObstacles(previous?.obstacles || [], tiles),
+      palette: { ...(previous?.palette || {}), wall: previous?.palette?.wall || '#475569' },
+      tiles
     };
   }
 
-  parseWallTiles(tileSize, width, height) {
-    const walls = this.currentLevel?.obstacles || [];
-    return walls.map((obstacle) => ({
-      x: Math.max(0, Math.min(width - 1, Math.round(obstacle.x / tileSize))) * tileSize,
-      y: Math.max(0, Math.min(height - 1, Math.round(obstacle.y / tileSize))) * tileSize,
-      width: tileSize,
-      height: tileSize,
-      color: '#475569'
-    }));
+  rasterizeObstacles(obstacles, tiles) {
+    const cells = new Set();
+    obstacles.forEach((obstacle) => {
+      const startX = Math.floor(obstacle.x / tiles.size);
+      const startY = Math.floor(obstacle.y / tiles.size);
+      const endX = Math.ceil((obstacle.x + obstacle.width) / tiles.size);
+      const endY = Math.ceil((obstacle.y + obstacle.height) / tiles.size);
+      for (let y = Math.max(0, startY); y < Math.min(tiles.height, endY); y += 1) {
+        for (let x = Math.max(0, startX); x < Math.min(tiles.width, endX); x += 1) cells.add(`${x},${y}`);
+      }
+    });
+    return this.wallObjectsFromCells(cells, tiles.size);
   }
 
   createDefaultBorder(level) {
-    const { tiles, viewport } = level;
-    const border = [];
-    const tileSize = tiles.size;
-    const width = tiles.width;
-    const height = tiles.height;
-
+    const cells = this.getWallCoordinates();
+    const { width, height } = level.tiles;
     for (let x = 0; x < width; x += 1) {
-      border.push({ x: x * tileSize, y: 0, width: tileSize, height: tileSize, color: '#475569' });
-      border.push({ x: x * tileSize, y: (height - 1) * tileSize, width: tileSize, height: tileSize, color: '#475569' });
+      cells.add(`${x},0`);
+      cells.add(`${x},${height - 1}`);
     }
-    for (let y = 1; y < height - 1; y += 1) {
-      border.push({ x: 0, y: y * tileSize, width: tileSize, height: tileSize, color: '#475569' });
-      border.push({ x: (width - 1) * tileSize, y: y * tileSize, width: tileSize, height: tileSize, color: '#475569' });
+    for (let y = 0; y < height; y += 1) {
+      cells.add(`0,${y}`);
+      cells.add(`${width - 1},${y}`);
     }
+    return this.wallObjectsFromCells(cells, level.tiles.size);
+  }
 
-    const existingWalls = (level.obstacles || []).filter((obstacle) => obstacle.x !== undefined && obstacle.y !== undefined);
-    const merged = [...existingWalls, ...border];
-    return merged.filter((wall, index, array) => array.findIndex((candidate) => candidate.x === wall.x && candidate.y === wall.y) === index);
+  wallObjectsFromCells(cells, tileSize) {
+    return [...cells].map((cell) => {
+      const [x, y] = cell.split(',').map(Number);
+      return { x: x * tileSize, y: y * tileSize, width: tileSize, height: tileSize, color: '#475569' };
+    });
+  }
+
+  getWallCoordinates() {
+    const tileSize = this.currentLevel?.tiles?.size || 1;
+    return new Set((this.currentLevel?.obstacles || []).map((wall) =>
+      `${Math.round(wall.x / tileSize)},${Math.round(wall.y / tileSize)}`));
+  }
+
+  cellFromPointer(event) {
+    if (!this.canvas || !this.currentLevel) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    const canvasX = (event.clientX - rect.left) * (this.canvas.width / rect.width);
+    const canvasY = (event.clientY - rect.top) * (this.canvas.height / rect.height);
+    const { size, width, height } = this.currentLevel.tiles;
+    const x = Math.floor(canvasX / size);
+    const y = Math.floor(canvasY / size);
+    return x >= 0 && y >= 0 && x < width && y < height ? { x, y } : null;
+  }
+
+  beginGesture(event) {
+    if (event.button !== 0 || !this.currentLevel) return;
+    const cell = this.cellFromPointer(event);
+    if (!cell) return;
+    this.isPointerDown = true;
+    this.gestureSnapshot = this.snapshot();
+    this.lastPaintedCell = null;
+    this.canvas.setPointerCapture?.(event.pointerId);
+    if (this.editTool === 'player' || this.editTool === 'goal') {
+      this.applyToolToCell(cell);
+      this.finishGesture();
+      return;
+    }
+    this.applyToolToCell(cell);
+  }
+
+  continueGesture(event) {
+    if (!this.isPointerDown || !['wall', 'erase'].includes(this.editTool)) return;
+    const cell = this.cellFromPointer(event);
+    if (cell) this.applyToolToCell(cell);
+  }
+
+  applyToolToCell({ x, y }) {
+    const key = `${x},${y}`;
+    if (key === this.lastPaintedCell) return;
+    this.lastPaintedCell = key;
+    const tileSize = this.currentLevel.tiles.size;
+    if (this.editTool === 'player' || this.editTool === 'goal') {
+      const entity = this.currentLevel[this.editTool];
+      entity.x = x * tileSize;
+      entity.y = y * tileSize;
+      const walls = this.getWallCoordinates();
+      walls.delete(key);
+      this.currentLevel.obstacles = this.wallObjectsFromCells(walls, tileSize);
+    } else {
+      const walls = this.getWallCoordinates();
+      if (this.editTool === 'erase') walls.delete(key);
+      else walls.add(key);
+      this.currentLevel.obstacles = this.wallObjectsFromCells(walls, tileSize);
+    }
+    this.renderCurrentLevel();
+    this.updateInspector();
+  }
+
+  finishGesture() {
+    if (!this.isPointerDown) return;
+    this.isPointerDown = false;
+    const before = this.gestureSnapshot;
+    this.gestureSnapshot = null;
+    if (before && before !== this.snapshot()) {
+      this.commitSnapshot(before);
+      this.finishEdit(`${this.editTool === 'erase' ? 'Erased' : 'Edited'} level.`);
+    }
+    this.lastPaintedCell = null;
+  }
+
+  snapshot() {
+    return this.currentLevel ? JSON.stringify(this.currentLevel) : null;
+  }
+
+  resetHistory() {
+    this.history = [this.snapshot()];
+    this.historyIndex = 0;
+    this.updateHistoryButtons();
+  }
+
+  commitSnapshot(before) {
+    const current = this.snapshot();
+    if (current === before) return;
+    this.history = this.history.slice(0, this.historyIndex + 1);
+    if (this.history[this.history.length - 1] !== before) this.history.push(before);
+    this.history.push(current);
+    if (this.history.length > MAX_HISTORY) this.history.shift();
+    this.historyIndex = this.history.length - 1;
+    this.updateHistoryButtons();
+  }
+
+  undo() {
+    if (this.historyIndex <= 0) return;
+    this.historyIndex -= 1;
+    this.restoreSnapshot(this.history[this.historyIndex]);
+    this.finishEdit('Undid the last edit.');
+  }
+
+  redo() {
+    if (this.historyIndex >= this.history.length - 1) return;
+    this.historyIndex += 1;
+    this.restoreSnapshot(this.history[this.historyIndex]);
+    this.finishEdit('Redid the last edit.');
+  }
+
+  restoreSnapshot(snapshot) {
+    this.currentLevel = normalizeLevelData(JSON.parse(snapshot));
+    this.populateForm(this.currentLevel);
+    this.renderCurrentLevel();
+    this.updateInspector();
+  }
+
+  updateHistoryButtons() {
+    const undo = document.getElementById('undo-button');
+    const redo = document.getElementById('redo-button');
+    if (undo) undo.disabled = this.historyIndex <= 0;
+    if (redo) redo.disabled = this.historyIndex >= this.history.length - 1;
+  }
+
+  finishEdit(message) {
+    this.renderCurrentLevel();
+    this.updateInspector();
+    this.persistLevel();
+    this.showStatus(message);
   }
 
   renderCurrentLevel() {
-    if (!this.canvas || !this.context || !this.currentLevel) {
-      return;
-    }
-
+    if (!this.canvas || !this.context || !this.currentLevel) return;
     const { viewport, player, goal, obstacles, palette, tiles } = this.currentLevel;
     this.canvas.width = viewport.width;
     this.canvas.height = viewport.height;
@@ -254,7 +352,6 @@ export default class Editor {
     this.context.clearRect(0, 0, viewport.width, viewport.height);
     this.context.fillStyle = palette.background;
     this.context.fillRect(0, 0, viewport.width, viewport.height);
-
     this.context.strokeStyle = palette.border;
     this.context.strokeRect(0.5, 0.5, viewport.width - 1, viewport.height - 1);
     for (let x = 0; x <= tiles.width; x += 1) {
@@ -269,52 +366,77 @@ export default class Editor {
       this.context.lineTo(viewport.width, y * tiles.size);
       this.context.stroke();
     }
-
-    this.context.fillStyle = palette.wall;
     obstacles.forEach((obstacle) => {
+      this.context.fillStyle = obstacle.color || palette.wall;
       this.context.fillRect(obstacle.x, obstacle.y, obstacle.width, obstacle.height);
     });
-
     this.context.fillStyle = goal.color;
     this.context.fillRect(goal.x, goal.y, goal.width, goal.height);
-
     this.context.fillStyle = player.color;
     this.context.fillRect(player.x, player.y, player.size, player.size);
   }
 
   updateInspector() {
-    if (!this.currentLevel) {
-      return;
-    }
-
+    if (!this.currentLevel || !this.jsonOutput) return;
     this.jsonOutput.textContent = JSON.stringify(this.currentLevel, null, 2);
     this.jsonOutput.dataset.levelName = this.currentLevel.meta.name;
   }
 
   persistLevel() {
-    if (!this.currentLevel) {
-      return;
+    if (!this.currentLevel) return;
+    try {
+      window.localStorage.setItem(DRAFT_KEY, JSON.stringify(this.currentLevel));
+    } catch (error) {
+      this.showStatus(`Draft could not be saved: ${error.message}`);
     }
-
-    window.localStorage.setItem('editor-created-level', JSON.stringify(this.currentLevel));
   }
 
-  exportLevelJson() {
-    if (!this.currentLevel) {
-      return;
-    }
-
-    const json = JSON.stringify(this.currentLevel, null, 2);
-    navigator.clipboard.writeText(json).then(() => {
+  async copyLevelJson() {
+    if (!this.currentLevel) return;
+    try {
+      await navigator.clipboard.writeText(JSON.stringify(this.currentLevel, null, 2));
       this.showStatus('Level JSON copied to clipboard.');
-    }).catch(() => {
-      this.showStatus('Unable to copy JSON to clipboard.');
-    });
+    } catch {
+      this.showStatus('Clipboard access is unavailable. Use Download JSON instead.');
+    }
+  }
+
+  downloadLevelJson() {
+    if (!this.currentLevel) return;
+    const blob = new Blob([JSON.stringify(this.currentLevel, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${this.currentLevel.meta.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'level'}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    this.showStatus('Level JSON downloaded.');
+  }
+
+  async importLevelFile(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      this.loadLevelData(JSON.parse(await file.text()), `Imported "${file.name}".`);
+    } catch (error) {
+      this.showStatus(`Import failed: ${error.message}`);
+    } finally {
+      event.target.value = '';
+    }
+  }
+
+  playtest() {
+    if (!this.currentLevel) return;
+    try {
+      window.localStorage.setItem(PLAYTEST_KEY, JSON.stringify(this.currentLevel));
+      window.open('../engine/index.html?playtest=1', '_blank', 'noopener');
+      this.showStatus('Opened a playtest in a new tab.');
+    } catch (error) {
+      this.showStatus(`Playtest could not be opened: ${error.message}`);
+    }
   }
 
   showStatus(message) {
-    if (this.statusEl) {
-      this.statusEl.textContent = message;
-    }
+    if (this.statusEl) this.statusEl.textContent = message;
   }
 }

@@ -1,0 +1,127 @@
+# Long-Term Game Roadmap
+
+## Goal
+
+Evolve the editor and engine into a small, data-driven 2D tilemap game toolkit that can author and run two complete single-player game styles:
+
+1. A top-down action-adventure with connected overworld areas, dungeons, exploration, combat, puzzles, items, and progression.
+2. A side-scrolling metroidvania with platform physics, ability-gated exploration, connected rooms, upgrades, combat, mapping, and backtracking.
+
+These are genre-level targets, not recreations of any particular commercial game. Use original art, names, characters, maps, and audio.
+
+## Scope and Design Rules
+
+- Target authored, single-player games that run locally in a modern browser. Defer multiplayer, online services, procedural worlds, and unrestricted user scripting.
+- Share data, asset, tilemap, scene, save, and authoring systems where they genuinely fit.
+- Keep movement, camera behavior, collision tuning, combat, and enemy behavior as replaceable gameplay systems. Top-down and platformer controllers must not be coupled to each other.
+- Represent puzzle logic as validated data and built-in actions/events rather than evaluating arbitrary JavaScript from a level file.
+- Keep authored content separate from runtime state. Saving progress must not rewrite the source level.
+- Build vertical slices and validate the data model before investing in large content libraries.
+
+## Target Feature Sets
+
+### Shared Tilemap and Scene Features
+
+- Multiple scenes/rooms with stable IDs, entry points, exits, and transitions; a project start scene and a connected-scene overview.
+- Orthogonal tilemaps with configurable tile size, multiple visual layers, collision layers, tile properties, and tileset references.
+- Separate collision geometry from visual tiles so a decorative tile need not block movement and collision shapes can be finer than a tile.
+- Entity templates and instances for players, NPCs, enemies, pickups, doors, checkpoints, switches, hazards, and save points.
+- Trigger regions and an event/action model supporting interactions such as `interact`, `enter`, `exit`, `defeat`, `collect`, `set flag`, `open door`, `play dialogue`, and `change scene`.
+- A shared asset catalog for tilesets, sprites, animations, sounds, and music, with missing-asset diagnostics and safe fallbacks.
+- Per-project input actions, remappable controls, pause/focus handling, and keyboard/gamepad abstraction. Gameplay-specific controllers implement a stable controller interface.
+- Camera bounds, dead zones, room locking, screen/door transitions, and optional follow behavior per scene.
+- Runtime save data for current scene and spawn point, health/resources, inventory, abilities, quest/world flags, and opened/cleared state.
+- Debug overlays for collision shapes, entity IDs, triggers, scene boundaries, camera bounds, and runtime events.
+
+### Top-Down Action-Adventure
+
+- Eight-direction movement, configurable acceleration/speed, collision response, and optional grid-constrained movement.
+- Interaction targeting for nearby characters, objects, doors, signs, chests, and mechanisms; clear prompts and interaction range rules.
+- Combat foundations: facing direction, attack actions, hitboxes, invulnerability windows, knockback, health/damage, projectiles, and basic status effects.
+- Reusable enemy behavior states such as idle, patrol, alert, pursue, attack, hurt, and defeated; per-enemy tuning and optional drops.
+- NPC dialogue, branching choices, quest/world flags, and conversations that can trigger built-in actions.
+- Inventory and equipment for keys, consumables, quest items, weapons, shields, and passive upgrades, with explicit limits and UI feedback.
+- Exploration progression: locked doors, keys, switches, destructible obstacles, hidden/secret areas, collectibles, and return paths.
+- Dungeon support: room connections, local puzzles, persistent mechanisms, checkpoints, maps, miniboss/boss encounters, and completion rewards.
+- Overworld map and scene travel, including entrances/exits, spawn markers, and persistent state across scene changes.
+- Player-facing UI for health/resources, selected equipment/items, dialogue, maps, inventory, pause/settings, and objective/quest feedback.
+
+### Side-Scrolling Metroidvania
+
+- A separate platformer controller with horizontal acceleration/deceleration, gravity, jumping, variable jump height, falling, and configurable air control.
+- Reliable platform collision including one-way platforms, ladders or climb volumes if needed, slopes only if a concrete level requires them, and safe handling of narrow gaps.
+- Jump buffering, coyote time, knockback, hurt recovery, and checkpoints, all individually configurable rather than mandatory physics assumptions.
+- Horizontal and vertical camera follow, room bounds, camera locks, transitions, and optional scripted camera targets for boss rooms.
+- Exploration across connected rooms with doors/exits, map coordinates, visited-room tracking, and optional map reveal rules.
+- Ability and upgrade progression such as movement abilities, traversal tools, weapons, health/resource capacity, and passive upgrades. Gates declare the required ability or world flag as data.
+- Backtracking support: gates can be checked consistently when entering from either direction; previously explored rooms and opened paths remain persistent.
+- Combat with melee/ranged actions, projectiles, enemy states, damage rules, hazards, boss phases, and readable attack feedback.
+- Pickups, upgrade stations, checkpoints/save points, respawn rules, and persistent versus reset-on-death state.
+- Player-facing UI for health/resources, equipment/ability selection, the room map, upgrade discovery, pause/settings, and save feedback.
+
+## Implementation Phases
+
+### Phase 0: Validate the Two Movement Models
+
+- Extend the current schema in a backward-compatible way; add project and scene IDs before storing multiple scenes.
+- Write small playable prototypes using the same tilemap and scene format: one top-down room and one platforming room.
+- Compare controller, collision, camera, transition, and save requirements before choosing shared abstractions.
+- Define the project/scene/entity/save boundaries and migration strategy. Reconcile or retire the currently unused legacy `shared/gameData.js` model.
+
+**Exit criteria:** both prototypes load from validated data, use distinct controllers, and share only the infrastructure that is actually common.
+
+### Phase 1: Shared Runtime Foundations
+
+- Separate scene loading, input actions, player controllers, simulation, collision, camera, rendering, event dispatch, and persistence into testable modules.
+- Add scene transitions and stable entity IDs; keep level authoring data immutable during play.
+- Add tilemap layers, tileset/tile properties, collision layers, trigger regions, and a small built-in event/action vocabulary.
+- Add project-wide save data and safe save versioning/migration.
+
+**Exit criteria:** a project can transition between two scenes and preserve world/player state; both movement prototypes still pass runtime tests.
+
+### Phase 2: Editor as a World-Building Tool
+
+- Add project/scene navigation, scene creation/duplication, spawn points, and transition links.
+- Add tileset import/selection, paint/erase/fill tools, multiple layers, collision editing, and entity placement/selection/inspection.
+- Add entity templates, trigger volumes, and a visual event/action editor with validation and readable error locations.
+- Add multi-scene playtest, restart-from-checkpoint, debug overlays, undo/redo across tile and entity edits, and project export/import.
+- Add unsaved-change indicators and autosave/recovery for the entire project, not only one scene.
+
+**Exit criteria:** a creator can build and test a small connected world without directly editing JSON.
+
+### Phase 3: Top-Down Adventure Vertical Slice
+
+- Deliver one small overworld connected to a dungeon with a player, NPC dialogue, one item, one locked path, a switch puzzle, several enemy behaviors, a boss, and a save/checkpoint loop.
+- Implement its required UI, combat feedback, scene transitions, and persistent quest/world flags.
+- Use this slice to validate the editor's scene graph, event actions, entity templates, and save model.
+
+**Exit criteria:** a fresh player can complete the adventure loop, leave and re-enter scenes, save, reload, and observe the correct persistent puzzle and progression state.
+
+### Phase 4: Platformer/Metroidvania Vertical Slice
+
+- Deliver a connected set of platforming rooms with a checkpoint, map reveal, one movement ability, one ability-gated route, backtracking, enemies, and a boss encounter.
+- Tune platform collision and camera independently from the top-down controller.
+- Verify ability/world-state gates in both directions and verify save/reload at multiple points.
+
+**Exit criteria:** a player can explore, acquire an ability, revisit and pass a previously blocked route, map rooms, save, reload, and defeat the slice's boss.
+
+### Phase 5: Complete Content Workflows and Hardening
+
+- Expand validated built-in actions and entity behaviors only as real game content requires them.
+- Add asset pipeline improvements, animation tooling, audio controls, accessibility settings, localization-ready text data, and performance budgets.
+- Add project migration tools, backup/restore, content diagnostics, and regression fixtures for both genres.
+- Profile larger maps and entity counts; add chunking or caching only where measurements show it is needed.
+
+**Exit criteria:** both feature sets can be authored and shipped as complete small games with documented formats, stable saves, and repeatable builds.
+
+## Quality Gates
+
+- Unit tests: schema validation/migration, controller movement, collision shapes, triggers/actions, scene transitions, and save serialization.
+- Integration tests: editor export to engine load; multi-scene travel; persistent versus reset state; both top-down and platformer progression loops.
+- Deterministic test fixtures for enemy states, puzzle conditions, and boss phases; avoid time-sensitive tests where possible.
+- Manual acceptance on keyboard and gamepad, narrow and wide screens, browser refresh/reload, malformed project data, missing assets, and interrupted saves.
+- Performance checks at representative tilemap sizes and entity counts before adding optimization layers.
+
+## Delivery Strategy
+
+Do not attempt to implement every listed mechanic in one release. Build the shared contract and two contrasting vertical slices first; use their concrete needs to decide which systems belong in the engine and which stay game-specific. After each phase, keep a playable sample project for both genres so shared changes cannot silently favor one movement model over the other.

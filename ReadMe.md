@@ -1,42 +1,45 @@
 # Canvas Game Engine + Editor
 
-This project now includes two applications in one page:
-
-- **Game Engine**: renders a playable canvas game from a structured data object.
-- **Project Editor**: provides a shell for editing or creating future game data.
+This project contains a tile-based level editor and a canvas runtime that consume the same level format. The editor can create and revise a level, save a browser draft, export JSON, and open a playtest in the engine.
 
 ## Features
 
-- Canvas-based rendering with a responsive game viewport.
-- Player movement using arrow keys or WASD.
-- Obstacle collision detection and a goal area.
-- A dedicated sample data module that can later be replaced by user-created data.
-- A simple loader for JSON files and pasted JSON text so custom data can be swapped in easily.
-- An editor workflow that can create a new tile-based level, preview it, and export its JSON.
-- Navigation links from the editor and engine pages back to the main launcher page.
+- Paint or erase walls with pointer strokes on a responsive tile grid.
+- Place the player and goal, and undo or redo edits with the toolbar or Ctrl/Cmd+Z shortcuts.
+- Restore the latest editor draft from browser storage; import or download level JSON.
+- Playtest the current editor level in a new engine tab.
+- Load a sample or custom JSON in the engine; pause, resume, restart, and move with arrow keys or WASD.
+- Validate and normalize legacy level JSON through a shared, versioned contract.
 
-## How to Use
+## Run
 
-1. Open `index.html` in a browser.
-2. Choose **Open Engine** to play the sample scene.
-3. Use the **Load JSON** button to swap in a custom level file later.
-4. Use **Load sample data** to reset to the starter scene.
+Serve the workspace over local HTTP so ES modules and browser storage work consistently, then open `index.html`. Choose **Open Editor** to author a level or **Open Engine** to play the sample scene.
 
-## Game Data Object
+## Level Format
 
-The engine reads a structured object containing:
+`shared/levelSchema.js` defines and validates schema version 1. Levels contain:
 
-- `meta`: level name, description, and source information.
-- `viewport`: canvas dimensions.
+- `meta`: name, description, source, and author.
+- `viewport`: canvas width and height in pixels.
 - `player`: spawn position, size, speed, and color.
-- `goal`: target position and size.
-- `obstacles`: array of blocking rectangles.
-- `palette`: color settings.
+- `goal`: target position, size, and color.
+- `obstacles`: blocking rectangles.
+- `palette`: background, border, text, and wall colors.
+- `tiles`: editor grid size and dimensions; optional for older engine-only levels.
 
-The starter sample data is kept in [shared/sampleGameData.js](shared/sampleGameData.js) so it can be easily replaced later with user-generated content.
+Unversioned legacy level JSON is normalized to version 1. Unsupported explicit schema versions, invalid dimensions, and out-of-bounds objects are rejected with a visible error. The sample level is defined in [shared/sampleGameData.js](shared/sampleGameData.js).
 
-## Development Notes
+## Checks
 
-- The engine is intentionally decoupled from the editor logic.
-- The sample data is separated from the runtime code so future user data can plug into the same engine without changing the rendering logic.
-- The current sample level provides a simple playable base for further extension.
+Run the focused regression suite with:
+
+```sh
+node --test tests/project.test.js
+```
+
+## Project Plans
+
+- [Editor and engine proposal](proposal.md): current implementation status and the next foundation work.
+- [Long-term game roadmap](game-roadmap.md): shared systems and feature tracks for top-down adventures and side-scrolling metroidvanias.
+
+The engine currently has one keyboard top-down controller and one scene per loaded level. Additional controllers, enemies, switches, and multiple scenes remain planned work; they should extend the runtime and level contract instead of being folded into wall data.
