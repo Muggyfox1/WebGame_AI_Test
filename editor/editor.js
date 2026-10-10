@@ -1,4 +1,4 @@
-import { getSampleGameData } from '../shared/sampleGameData.js';
+import { getSampleProjectData } from '../shared/sampleGameData.js';
 import { normalizeLevelData, validateLevelData } from '../shared/levelSchema.js';
 import { normalizeProjectData } from '../shared/projectSchema.js';
 
@@ -162,7 +162,7 @@ export default class Editor {
   }
 
   loadSampleLevel() {
-    this.loadLevelData(getSampleGameData(), 'Loaded the sample level.');
+    this.loadLevelData(getSampleProjectData(), 'Loaded the sample project.');
   }
 
   loadLevelData(data, message = 'Level loaded.') {
@@ -684,6 +684,12 @@ export default class Editor {
     return this.currentProject;
   }
 
+  getPlaytestProjectData() {
+    const project = JSON.parse(JSON.stringify(this.getProjectData()));
+    project.startSceneId = this.currentSceneId;
+    return project;
+  }
+
   persistLevel() {
     if (!this.currentLevel) return;
     try {
@@ -731,7 +737,7 @@ export default class Editor {
   playtest() {
     if (!this.currentLevel) return;
     try {
-      window.localStorage.setItem(PLAYTEST_KEY, JSON.stringify(this.getProjectData()));
+      window.localStorage.setItem(PLAYTEST_KEY, JSON.stringify(this.getPlaytestProjectData()));
       window.open('../engine/index.html?playtest=1', '_blank', 'noopener');
       this.showStatus('Opened a playtest in a new tab.');
     } catch (error) {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Editor, { applyObjectProperties } from '../editor/editor.js';
-import { getSampleGameData } from '../shared/sampleGameData.js';
+import { getSampleGameData, getSampleProjectData } from '../shared/sampleGameData.js';
 import { normalizeLevelData, validateLevelData } from '../shared/levelSchema.js';
 import {
   createRuntimeSaveData,
@@ -63,6 +63,94 @@ test('engine loads a project start scene and switches by scene and entry point i
   assert.equal(engine.currentEntryPointId, 'entrance');
   assert.deepEqual(engine.playerPosition, { x: 96, y: 96 });
   engine.destroy();
+});
+
+test('sample project defines distinct top-down and platformer scenes', () => {
+  const project = normalizeProjectData(getSampleProjectData());
+  assert.equal(project.scenes.length, 2);
+  assert.equal(project.scenes[0].controller.type, 'topDown');
+  assert.equal(project.scenes[1].controller.type, 'platformer');
+  assert.ok(project.scenes[1].level.obstacles.some((obstacle) => obstacle.y === 320));
+
+  const engine = new Engine();
+  engine.loadGameData(project);
+  assert.equal(engine.controllerMode, 'topDown');
+  engine.loadScene('platformer', 'start');
+  assert.equal(engine.controllerMode, 'platformer');
+  engine.destroy();
+});
+
+test('sample project round-trips through editor data and engine scene loading', () => {
+  const project = normalizeProjectData(getSampleProjectData());
+  const platformerScene = project.scenes.find((scene) => scene.id === 'platformer');
+  const editor = Object.create(Editor.prototype);
+  editor.currentProject = project;
+  editor.currentSceneId = platformerScene.id;
+  editor.currentEntryPointId = 'start';
+  editor.currentLevel = normalizeLevelData(platformerScene.level);
+  editor.currentLevel.player.x = 64;
+
+  const exportedProject = editor.getProjectData();
+  assert.equal(exportedProject.startSceneId, 'top-down');
+  const playtestProject = editor.getPlaytestProjectData();
+  assert.equal(playtestProject.startSceneId, 'platformer');
+  const engine = new Engine();
+  engine.loadGameData(playtestProject);
+  assert.equal(engine.currentSceneId, 'platformer');
+  assert.equal(engine.controllerMode, 'platformer');
+  assert.equal(engine.playerPosition.x, 64);
+  assert.equal(engine.projectData.scenes.length, 2);
+  engine.destroy();
+});
+
+test('platformer controller falls onto platforms and can jump', () => {
+  const engine = new Engine();
+  engine.loadGameData(getSampleProjectData());
+  engine.loadScene('platformer', 'start');
+  for (let frame = 0; frame < 20; frame += 1) engine.movePlayer(50);
+
+  const floorY = 320 - engine.gameData.player.size;
+  assert.ok(Math.abs(engine.playerPosition.y - floorY) < 0.01);
+  assert.equal(engine.controller.isGrounded, true);
+
+  engine.controller.queueJump();
+  engine.movePlayer(50);
+  assert.ok(engine.playerPosition.y < floorY);
+  assert.ok(engine.controller.velocityY < 0);
+  engine.destroy();
+});
+
+test('restarting a platformer resets vertical movement state', () => {
+  const engine = new Engine();
+  engine.loadGameData(getSampleProjectData());
+  engine.loadScene('platformer', 'start');
+  engine.controller.velocityY = 360;
+  engine.controller.isGrounded = true;
+  engine.resetRuntimeState();
+  assert.equal(engine.controller.velocityY, 0);
+  assert.equal(engine.controller.isGrounded, false);
+  engine.destroy();
+});
+
+test('pausing clears held platformer input without resetting velocity', () => {
+  const engine = new Engine();
+  engine.loadGameData(getSampleProjectData());
+  engine.loadScene('platformer', 'start');
+  engine.isRunning = true;
+  engine.state = 'running';
+  engine.controller.velocityY = 180;
+  engine.controller.input.right = true;
+  engine.pause();
+  assert.equal(engine.state, 'paused');
+  assert.equal(engine.controller.velocityY, 180);
+  assert.equal(engine.controller.input.right, false);
+  engine.destroy();
+});
+
+test('project validation rejects unsupported scene controller types', () => {
+  const project = getSampleProjectData();
+  project.scenes[1].controller.type = 'unknown';
+  assert.throws(() => normalizeProjectData(project), /controller.type must be topDown or platformer/);
 });
 
 test('editor project sync preserves other scenes and project naming', () => {

@@ -38,6 +38,21 @@ function validateScene(scene, index) {
   }
 
   validateLevelData(scene.level).forEach((error) => errors.push(`${prefix}.level: ${error}`));
+  const controller = scene.controller ?? { type: 'topDown' };
+  if (!isObject(controller)) {
+    errors.push(`${prefix}.controller must be an object.`);
+  } else {
+    if (!['topDown', 'platformer'].includes(controller.type ?? 'topDown')) {
+      errors.push(`${prefix}.controller.type must be topDown or platformer.`);
+    }
+    if ((controller.type ?? 'topDown') === 'platformer') {
+      [['gravity', controller.gravity ?? 1400], ['jumpSpeed', controller.jumpSpeed ?? 520]].forEach(([field, value]) => {
+        if (!Number.isFinite(Number(value)) || Number(value) <= 0) {
+          errors.push(`${prefix}.controller.${field} must be a positive number.`);
+        }
+      });
+    }
+  }
   if (scene.entryPoints !== undefined && !Array.isArray(scene.entryPoints)) {
     errors.push(`${prefix}.entryPoints must be an array.`);
     return errors;
@@ -126,6 +141,7 @@ export function createProjectFromLevel(levelData, options = {}) {
       id: sceneId,
       name: level.meta.name,
       level,
+      controller: { type: 'topDown' },
       entryPoints: [entryPoint]
     }]
   };
@@ -143,6 +159,14 @@ export function normalizeProjectData(data) {
       ...scene,
       name: scene.name.trim(),
       level,
+      controller: scene.controller?.type === 'platformer'
+        ? {
+          ...scene.controller,
+          type: 'platformer',
+          gravity: Number(scene.controller.gravity ?? 1400),
+          jumpSpeed: Number(scene.controller.jumpSpeed ?? 520)
+        }
+        : { type: 'topDown' },
       entryPoints: (scene.entryPoints ?? [defaultEntryPoint(level)]).map((entryPoint) => ({
         ...entryPoint,
         name: entryPoint.name || entryPoint.id,

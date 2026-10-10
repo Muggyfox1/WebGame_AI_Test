@@ -35,6 +35,16 @@ export default class KeyboardTopDownController {
     if (key.startsWith('arrow')) event.preventDefault();
   }
 
+  update(position, player, viewport, deltaTime, isColliding) {
+    const direction = this.getDirection();
+    const distance = player.speed * (deltaTime / 1000);
+    const nextX = Math.min(Math.max(0, position.x + direction.x * distance), viewport.width - player.size);
+    if (!isColliding(nextX, position.y, player.size)) position.x = nextX;
+    const nextY = Math.min(Math.max(0, position.y + direction.y * distance), viewport.height - player.size);
+    if (!isColliding(position.x, nextY, player.size)) position.y = nextY;
+    return position;
+  }
+
   getDirection() {
     let x = Number(this.input.right) - Number(this.input.left);
     let y = Number(this.input.down) - Number(this.input.up);
@@ -47,6 +57,10 @@ export default class KeyboardTopDownController {
   }
 
   reset() {
+    this.clearInput();
+  }
+
+  clearInput() {
     this.input = { up: false, down: false, left: false, right: false };
   }
 

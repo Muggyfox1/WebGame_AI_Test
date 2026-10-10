@@ -8,6 +8,7 @@ This project contains a tile-based editor and canvas runtime backed by a shared,
 - Place the player and goal, and undo or redo edits with the toolbar or Ctrl/Cmd+Z shortcuts.
 - Switch between imported project scenes and select objects by canvas or keyboard-accessible object list.
 - Edit selected player, goal, and wall properties with bounds, collision, and tile-grid validation.
+- Try the sample top-down labyrinth and side-scrolling platformer room, each with its own controller.
 - Restore the latest editor draft from browser storage; import or download project JSON.
 - Playtest the current editor project in a new engine tab.
 - Load a sample, legacy level, or project in the engine; start at the configured scene and load scenes by ID.
@@ -30,7 +31,7 @@ Serve the workspace over local HTTP so ES modules and browser storage work consi
 - `palette`: background, border, text, and wall colors.
 - `tiles`: editor grid size and dimensions; optional for older engine-only levels.
 
-Unversioned legacy level JSON is migrated into a one-scene project. Entry points define scene spawn positions; runtime save data has a separate versioned shape for the active scene and world/scene flags. Unsupported schema versions, duplicate scene IDs, invalid dimensions, and out-of-bounds objects are rejected. The editor can switch among imported scenes; the engine exposes scene loading by ID, but gameplay-triggered transitions and persistent save/load are not implemented yet. The sample level is defined in [shared/sampleGameData.js](shared/sampleGameData.js).
+Unversioned legacy level JSON is migrated into a one-scene project. Entry points define scene spawn positions; runtime save data has a separate versioned shape for the active scene and world/scene flags. Unsupported schema versions, duplicate scene IDs, invalid dimensions, and out-of-bounds objects are rejected. The editor can switch among project scenes and playtest the selected scene. Top-down scenes use arrows/WASD; the platformer prototype uses left/right or A/D and jumps with Up/W/Space. Gameplay-triggered scene transitions and persistent save/load are not implemented yet. Sample levels and the two-scene prototype project are defined in [shared/sampleGameData.js](shared/sampleGameData.js).
 
 ## Checks
 

@@ -1,4 +1,5 @@
 import KeyboardTopDownController from './controllers/keyboardTopDownController.js';
+import PlatformerController from './controllers/platformerController.js';
 import { normalizeLevelData } from '../shared/levelSchema.js';
 import { normalizeProjectData } from '../shared/projectSchema.js';
 
@@ -11,6 +12,7 @@ export default class Engine {
         this.currentEntryPointId = null;
         this.gameData = null;
         this.controller = new KeyboardTopDownController();
+        this.controllerMode = 'topDown';
         this.state = 'ready';
         this.isRunning = false;
         this.lastFrameTime = 0;
@@ -36,6 +38,7 @@ export default class Engine {
         const normalized = this.createSceneRuntimeData(scene, entryPoint);
         this.stop();
         this.projectData = project;
+        this.configureController(scene.controller);
         this.currentSceneId = scene.id;
         this.currentEntryPointId = entryPoint.id;
         this.gameData = normalized;
@@ -54,6 +57,7 @@ export default class Engine {
 
         const normalized = this.createSceneRuntimeData(scene, entryPoint);
         this.stop();
+        this.configureController(scene.controller);
         this.currentSceneId = scene.id;
         this.currentEntryPointId = entryPoint.id;
         this.gameData = normalized;
@@ -69,12 +73,34 @@ export default class Engine {
         return level;
     }
 
+    configureController(config = { type: 'topDown' }) {
+        const type = config.type || 'topDown';
+        if (type === this.controllerMode) {
+            if (type === 'platformer') this.controller.configure(config);
+            this.controller.reset();
+            return;
+        }
+
+        this.controller.destroy();
+        this.controller = type === 'platformer'
+            ? new PlatformerController(window, config)
+            : new KeyboardTopDownController();
+        this.controllerMode = type;
+    }
+
+    getMovementInstructions() {
+        return this.controllerMode === 'platformer'
+            ? 'Move with A/D or arrows; jump with W, Up, or Space.'
+            : 'Use arrow keys or WASD to reach the goal.';
+    }
+
     resetRuntimeState() {
+        this.controller.reset();
         const player = this.gameData.player;
         this.playerPosition = { x: player.x, y: player.y };
         this.hasWon = false;
         this.state = 'ready';
-        this.statusMessage = `Use arrow keys or WASD to reach the goal.`;
+        this.statusMessage = this.getMovementInstructions();
         this.lastFrameTime = performance.now();
     }
 
@@ -87,7 +113,7 @@ export default class Engine {
         if (this.isRunning || this.state === 'complete') return;
         this.isRunning = true;
         this.state = 'running';
-        this.statusMessage = 'Use arrow keys or WASD to reach the goal.';
+        this.statusMessage = this.getMovementInstructions();
         this.lastFrameTime = performance.now();
         this._runLoop();
     }
@@ -109,7 +135,7 @@ export default class Engine {
             cancelAnimationFrame(this.frameRequest);
             this.frameRequest = null;
         }
-        this.controller.reset();
+        this.controller.clearInput();
         this.statusMessage = 'Paused.';
         this.render();
     }
@@ -153,13 +179,14 @@ export default class Engine {
 
     movePlayer(deltaTime) {
         const player = this.gameData.player;
-        const moveDistance = player.speed * (deltaTime / 1000);
-        const direction = this.controller.getDirection();
         const viewport = this.gameData.viewport;
-        const nextX = Math.min(Math.max(0, this.playerPosition.x + direction.x * moveDistance), viewport.width - player.size);
-        if (!this.isColliding(nextX, this.playerPosition.y, player.size)) this.playerPosition.x = nextX;
-        const nextY = Math.min(Math.max(0, this.playerPosition.y + direction.y * moveDistance), viewport.height - player.size);
-        if (!this.isColliding(this.playerPosition.x, nextY, player.size)) this.playerPosition.y = nextY;
+        this.playerPosition = this.controller.update(
+            this.playerPosition,
+            player,
+            viewport,
+            deltaTime,
+            (x, y, size) => this.isColliding(x, y, size)
+        );
 
         if (this.isInsideGoal(this.playerPosition.x, this.playerPosition.y, player.size)) {
             this.hasWon = true;

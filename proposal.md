@@ -7,10 +7,10 @@ This proposal tracks the next foundation work after the initial editor/runtime m
 ## Current Implementation
 
 - `shared/levelSchema.js` provides a shared schema v1 normalizer and validator. Unversioned legacy levels are accepted; unsupported explicit versions, malformed numeric data, and out-of-bounds objects are rejected.
-- `shared/projectSchema.js` wraps legacy levels in a project, validates stable scene IDs and entry points, and defines runtime save data separately from authored content.
-- The editor supports scaled-canvas pointer painting/erasing, scene switching, canvas and keyboard object selection, typed property editing with validation, undo/redo, browser draft recovery, project JSON import/download, clipboard copy, and playtesting the current project in the engine. It preserves unrelated scenes while editing the selected scene.
-- The engine loads sample, legacy level, or project data, starts at the configured scene, and exposes scene loading by ID and entry point. It also has ready/running/paused/complete states, restart and pause controls, a keyboard top-down controller, bounded frame deltas, and axis-separated collision movement.
-- Fourteen Node regression tests cover legacy migration, project/scene loading, editor scene preservation and switching, property validation, save-data references, ID validation, invalid-load preservation, wall sliding, and completion behavior.
+- `shared/projectSchema.js` wraps legacy levels in a project, validates stable scene IDs and entry points, selects a top-down or platformer controller per scene, and defines runtime save data separately from authored content.
+- The editor supports scaled-canvas pointer painting/erasing, scene switching, canvas and keyboard object selection, typed property editing with validation, undo/redo, browser draft recovery, project JSON import/download, clipboard copy, and playtesting the selected scene. It preserves unrelated scenes while editing.
+- The engine loads sample, legacy level, or project data, starts at the configured scene, and exposes scene loading by ID and entry point. Top-down and platformer controllers have independent movement rules; runtime states, pause/restart, bounded frame deltas, and collision movement are covered.
+- Twenty Node regression tests cover migration, scene round-tripping, controller selection, platformer gravity/jumping, pause/restart behavior, editor property validation, save-data references, ID validation, and existing top-down behavior.
 
 ## Remaining Foundation Work
 
@@ -33,9 +33,9 @@ This proposal tracks the next foundation work after the initial editor/runtime m
 
 ### 3. Grow Runtime Boundaries Before Adding Mechanics
 
-- Keep controllers replaceable: retain the current top-down keyboard controller and add a separately tuned platformer controller when the first side-scrolling slice begins.
 - Separate scene management, simulation, collision, camera, rendering, event dispatch, and persistence into focused runtime components as each is needed.
 - Add built-in, validated events/actions for interactions and transitions; do not evaluate arbitrary code from content files.
+- Persist and restore runtime save data independently of authored project data.
 - Add shared tilemap layers, collision layers, trigger regions, camera bounds, and stable scene transitions before large enemy or puzzle feature sets.
 - Expand regression tests around controller movement, event/action execution, scene transitions, and save/load boundaries.
 
@@ -43,4 +43,4 @@ This proposal tracks the next foundation work after the initial editor/runtime m
 
 ## Delivery Strategy
 
-Project/scene identity and the existing-object inspector are now in place. Next, build two small vertical slices that test the different movement and camera models. Use the detailed feature checklists and phase acceptance criteria in [game-roadmap.md](game-roadmap.md) to guide those slices. Add enemies, switches, inventory, bosses, and richer asset workflows only when a vertical slice requires them, so the shared runtime grows from tested use cases rather than speculative abstractions.
+Project/scene identity, the existing-object inspector, and small top-down/platformer movement prototypes are now in place. Next, add validated gameplay-triggered scene transitions and persistent runtime saves, then use those systems in the vertical slices described by [game-roadmap.md](game-roadmap.md). Add enemies, switches, inventory, bosses, and richer asset workflows only when a slice requires them, so the shared runtime grows from tested use cases rather than speculative abstractions.

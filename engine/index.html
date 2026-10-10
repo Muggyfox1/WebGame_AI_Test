@@ -157,7 +157,7 @@
 
     <script type="module">
         import Engine from './engine.js';
-        import { getSampleGameData } from '../shared/sampleGameData.js';
+        import { getSampleProjectData } from '../shared/sampleGameData.js';
 
         const canvas = document.getElementById('game-canvas');
         const status = document.getElementById('status');
@@ -226,8 +226,8 @@
         });
 
         sampleButton.addEventListener('click', () => {
-            const sample = getSampleGameData();
-            loadScene(sample, `Loaded sample level "${sample.meta.name}".`);
+            const sample = getSampleProjectData();
+            loadScene(sample, `Loaded sample project "${sample.name}".`);
         });
 
         jsonTextButton.addEventListener('click', () => {
@@ -258,14 +258,14 @@
                 showStatus(`Could not read editor playtest: ${error.message}`);
             }
         }
-        const initialData = playtestData || getSampleGameData();
+        const initialData = playtestData || getSampleProjectData();
         const playtestName = initialData.name
             || initialData.meta?.name
             || initialData.scenes?.find((scene) => scene.id === initialData.startSceneId)?.name
             || 'Untitled Project';
         loadScene(initialData, playtestData
             ? `Playtesting "${playtestName}".`
-            : `Loaded sample level "${initialData.meta.name}".`);
+            : `Loaded sample project "${initialData.name}".`);
         window.addEventListener('beforeunload', () => engine.destroy());
     </script>
 </body>
