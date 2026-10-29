@@ -2,10 +2,7 @@
 
 ## Goal
 
-Evolve the editor and engine into a small, data-driven 2D tilemap game toolkit that can author and run two complete single-player game styles:
-
-1. A top-down action-adventure with connected overworld areas, dungeons, exploration, combat, puzzles, items, and progression.
-2. A side-scrolling metroidvania with platform physics, ability-gated exploration, connected rooms, upgrades, combat, mapping, and backtracking.
+Build a small, data-driven 2D engine whose primary target is a single-player side-scrolling metroidvania: platform physics, ability-gated exploration, connected rooms, upgrades, combat, mapping, backtracking, and persistent progression. The existing top-down controller and project format remain compatibility surfaces, not a second primary product target.
 
 These are genre-level targets, not recreations of any particular commercial game. Use original art, names, characters, maps, and audio.
 
@@ -99,31 +96,31 @@ The current implementation includes stable project/scene IDs, entry points, per-
 
 **Exit criteria:** a fresh player can complete the adventure loop, leave and re-enter scenes, save, reload, and observe the correct persistent puzzle and progression state.
 
-### Phase 4: Platformer/Metroidvania Vertical Slice
+### Phase 4: Platformer/Metroidvania Vertical Slice (Playable Foundation)
 
-- Deliver a connected set of platforming rooms with a checkpoint, map reveal, one movement ability, one ability-gated route, backtracking, enemies, and a boss encounter.
-- Tune platform collision and camera independently from the top-down controller.
-- Verify ability/world-state gates in both directions and verify save/reload at multiple points.
+- Implement platform movement, jumping, projectile combat, patrol enemies, health/damage, healing pickups, breakable doors, and validated travel between two connected rooms.
+- Persist opened doors, defeated enemies, collected pickups, health, room, and player position independently from authored data.
+- Next: add checkpoints, room map, traversal abilities, bidirectional ability gates, and larger encounter progression.
 
-**Exit criteria:** a player can explore, acquire an ability, revisit and pass a previously blocked route, map rooms, save, reload, and defeat the slice's boss.
+**Exit criteria:** the playable foundation must stay covered by integration tests; the full phase remains open until abilities, backtracking, mapping, checkpoints, and a boss are implemented.
 
 ### Phase 5: Complete Content Workflows and Hardening
 
 - Expand validated built-in actions and entity behaviors only as real game content requires them.
 - Add asset pipeline improvements, animation tooling, audio controls, accessibility settings, localization-ready text data, and performance budgets.
-- Add project migration tools, backup/restore, content diagnostics, and regression fixtures for both genres.
+- Add project migration tools, backup/restore, content diagnostics, and regression fixtures for the metroidvania runtime and retained legacy controller.
 - Profile larger maps and entity counts; add chunking or caching only where measurements show it is needed.
 
 **Exit criteria:** both feature sets can be authored and shipped as complete small games with documented formats, stable saves, and repeatable builds.
 
 ## Quality Gates
 
-- Unit tests: schema validation/migration, controller movement, collision shapes, triggers/actions, scene transitions, and save serialization.
-- Integration tests: editor export to engine load; multi-scene travel; persistent versus reset state; both top-down and platformer progression loops.
+- Unit tests: schema validation/migration, controller movement, collision shapes, combat entities, door destinations, scene transitions, and save serialization.
+- Integration tests: editor export to engine load; multi-room travel; persistent versus reset state; legacy movement compatibility.
 - Deterministic test fixtures for enemy states, puzzle conditions, and boss phases; avoid time-sensitive tests where possible.
 - Manual acceptance on keyboard and gamepad, narrow and wide screens, browser refresh/reload, malformed project data, missing assets, and interrupted saves.
 - Performance checks at representative tilemap sizes and entity counts before adding optimization layers.
 
 ## Delivery Strategy
 
-Do not attempt to implement every listed mechanic in one release. Build the shared contract and two contrasting vertical slices first; use their concrete needs to decide which systems belong in the engine and which stay game-specific. After each phase, keep a playable sample project for both genres so shared changes cannot silently favor one movement model over the other.
+Do not attempt to implement every listed mechanic in one release. Grow the metroidvania from its playable two-room foundation, and use concrete content needs to decide which systems belong in the engine and which stay game-specific. Keep legacy top-down behavior covered while prioritizing side-scrolling exploration and progression.

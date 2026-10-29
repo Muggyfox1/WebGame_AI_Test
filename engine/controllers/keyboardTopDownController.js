@@ -1,4 +1,4 @@
-const MOVEMENT_KEYS = new Set(['arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'w', 'a', 's', 'd']);
+const MOVEMENT_KEYS = new Set(['arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
 
 function isEditableTarget(target) {
   return target instanceof HTMLElement
@@ -22,13 +22,9 @@ export default class KeyboardTopDownController {
     const key = event.key.toLowerCase();
     const directionByKey = {
       arrowup: 'up',
-      w: 'up',
       arrowdown: 'down',
-      s: 'down',
       arrowleft: 'left',
-      a: 'left',
       arrowright: 'right',
-      d: 'right'
     };
     if (!MOVEMENT_KEYS.has(key)) return;
     this.input[directionByKey[key]] = isPressed;

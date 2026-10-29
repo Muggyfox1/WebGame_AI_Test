@@ -7,10 +7,14 @@ export default class PlatformerController {
   constructor(target = window, config = {}) {
     this.target = target;
     this.configure(config);
-    this.input = { left: false, right: false, jump: false };
+    this.input = { left: false, right: false, jump: false, aimUp: false };
+    this.facing = 'right';
+    this.attackQueued = false;
     this.velocityY = 0;
     this.isGrounded = false;
     this.jumpBuffer = 0;
+    this.doubleJumpEnabled = false;
+    this.jumpsUsed = 2;
     this.boundKeyDown = (event) => this.handleKey(event, true);
     this.boundKeyUp = (event) => this.handleKey(event, false);
     this.boundBlur = () => this.clearInput();
@@ -28,17 +32,21 @@ export default class PlatformerController {
   handleKey(event, isPressed) {
     if (isPressed && isEditableTarget(event.target)) return;
     const key = event.key.toLowerCase();
-    const leftKey = key === 'arrowleft' || key === 'a';
-    const rightKey = key === 'arrowright' || key === 'd';
-    const jumpKey = key === 'arrowup' || key === 'w' || key === ' ';
-    if (!leftKey && !rightKey && !jumpKey) return;
+    const leftKey = key === 'arrowleft';
+    const rightKey = key === 'arrowright';
+    const aimUpKey = key === 'arrowup';
+    const jumpKey = key === ' ';
+    const attackKey = key === 'x' || key === 'j';
+    if (!leftKey && !rightKey && !aimUpKey && !jumpKey && !attackKey) return;
 
     if (leftKey) this.input.left = isPressed;
     if (rightKey) this.input.right = isPressed;
+    if (aimUpKey) this.input.aimUp = isPressed;
     if (jumpKey) {
       if (isPressed && !this.input.jump) this.queueJump();
       this.input.jump = isPressed;
     }
+    if (attackKey && isPressed) this.attackQueued = true;
     if (key.startsWith('arrow') || key === ' ') event.preventDefault();
   }
 
@@ -46,17 +54,27 @@ export default class PlatformerController {
     this.jumpBuffer = 120;
   }
 
+  consumeAttack() {
+    const queued = this.attackQueued;
+    this.attackQueued = false;
+    return queued;
+  }
+
   update(position, player, viewport, deltaTime, isColliding) {
     const elapsed = Math.min(Math.max(deltaTime, 0), 50);
     const seconds = elapsed / 1000;
     const horizontalDirection = Number(this.input.right) - Number(this.input.left);
+    if (horizontalDirection !== 0) this.facing = horizontalDirection > 0 ? 'right' : 'left';
     const nextX = Math.min(Math.max(0, position.x + horizontalDirection * player.speed * seconds), viewport.width - player.size);
     if (!isColliding(nextX, position.y, player.size)) position.x = nextX;
 
     this.jumpBuffer = Math.max(0, this.jumpBuffer - elapsed);
-    if (this.jumpBuffer > 0 && this.isGrounded) {
+    if (this.jumpBuffer > 0
+      && (this.isGrounded || (this.doubleJumpEnabled && this.jumpsUsed < 2))) {
+      if (this.isGrounded) this.jumpsUsed = 0;
       this.velocityY = -this.jumpSpeed;
       this.isGrounded = false;
+      this.jumpsUsed += 1;
       this.jumpBuffer = 0;
     }
 
@@ -97,7 +115,12 @@ export default class PlatformerController {
       position.y = nextY;
     }
 
+    if (this.isGrounded) this.jumpsUsed = 0;
     return position;
+  }
+
+  setDoubleJumpEnabled(enabled) {
+    this.doubleJumpEnabled = Boolean(enabled);
   }
 
   reset() {
@@ -105,10 +128,12 @@ export default class PlatformerController {
     this.velocityY = 0;
     this.isGrounded = false;
     this.jumpBuffer = 0;
+    this.jumpsUsed = 2;
   }
 
   clearInput() {
-    this.input = { left: false, right: false, jump: false };
+    this.input = { left: false, right: false, jump: false, aimUp: false };
+    this.attackQueued = false;
   }
 
   destroy() {

@@ -1,52 +1,45 @@
-# Canvas Game Engine + Editor
+# Emberfall 2D Metroidvania Engine
 
-This project contains a tile-based editor and canvas runtime backed by a shared, versioned level and project format. The editor can create or import a project, edit its configured start scene, autosave a browser draft, export project JSON, and open a playtest in the engine.
+A browser-based, data-driven canvas engine for side-scrolling metroidvanias. The included **Emberfall: The Sunken Foundry** sample is a playable two-room slice with platforming, enemy combat, player damage, health pickups, a collectible missile upgrade, relay-switch puzzles, breakable doors, persistent room travel, and save/restore. A top-down controller and legacy level migration remain available for existing projects.
 
-## Features
+## Play
 
-- Paint or erase walls with pointer strokes on a responsive tile grid.
-- Place the player and goal, and undo or redo edits with the toolbar or Ctrl/Cmd+Z shortcuts.
-- Create, duplicate, rename, delete, and switch scenes; select the project start scene.
-- Add, edit, and delete scene entry points; link scene goals to destination entry points.
-- Select objects by canvas or keyboard-accessible object list.
-- Edit selected player, goal, and wall properties with bounds, collision, and tile-grid validation.
-- Try the sample top-down labyrinth and side-scrolling platformer room, each with its own controller.
-- Restore the latest editor draft from browser storage; import or download project JSON.
-- Playtest the current editor project in a new engine tab.
-- Load a sample, legacy level, or project in the engine; start at the configured scene and load scenes by ID.
-- Trigger linked scene transitions and save/restore runtime progress, including the current scene and player position.
-- Pause, resume, restart, and move with arrow keys or WASD.
-- Keep runtime save data separate from authored project and scene data.
+Serve the workspace over local HTTP, then open `engine/index.html` (or open `index.html` and choose **Open Engine**). The sample starts automatically.
 
-## Run
+- **Move:** Arrow keys
+- **Jump:** Space
+- **Aim up:** Up arrow; press Fire to shoot straight up
+- **Fire:** X or J
+- **Pause / resume:** Pause button
+- **Progress:** doors, defeated enemies, and collected pickups persist; use Save Progress and Load Progress for manual saves.
 
-Serve the workspace over local HTTP so ES modules and browser storage work consistently, then open `index.html`. Choose **Open Editor** to author a level or **Open Engine** to play the sample scene.
+In the first room, defeat the crawler and collect the missile launcher upgrade. Missiles deal double damage, power the relay switch, and break the sealed bulkhead. Activate the relay, shoot the unlocked door twice, then walk through it to enter the Foundry. Collect the Double Jump upgrade there to jump again while airborne. Contact with enemies costs health; collect floating hearts to recover. The canvas HUD shows health, room, abilities, door durability, and puzzle status.
 
-## Level Format
+The engine page also supports loading project/level JSON, editor playtests, restart, and manual save/restore.
 
-`shared/projectSchema.js` defines project schema version 1. A project contains a stable `id`, `name`, `startSceneId`, and `scenes`. Each scene has a stable `id`, `name`, a level, and one or more entry points. `shared/levelSchema.js` defines the level schema version 1. Levels contain:
+## Editor
 
-- `meta`: name, description, source, and author.
-- `viewport`: canvas width and height in pixels.
-- `player`: spawn position, size, speed, and color.
-- `goal`: target position, size, and color.
-- `obstacles`: blocking rectangles.
-- `palette`: background, border, text, and wall colors.
-- `tiles`: editor grid size and dimensions; optional for older engine-only levels.
+Open `editor/index.html` to create or import a project, edit its start scene and entry points, place and inspect room objects, undo/redo, and playtest the selected scene. Room tools place walls, the player, enemies, health pickups, upgrades, relay switches, and doors; the goal remains visible and selectable as a legacy room marker but is no longer a placement tool. In Select mode, click an object to select it and drag to reposition it on the tile grid. Switches link to an available door, or create a linked door when needed. Select a door to edit its name, health, destination room, and destination entry point. The World Map tab displays room connections from doors and goal transitions, and lets you open a room by selecting its node. Drag room nodes to temporarily rearrange the map; use Reset layout to restore its default arrangement. Entry points, goal transitions, room settings, and project import/export are grouped under Settings instead of the Inspector.
 
-Unversioned legacy level JSON is migrated into a one-scene project. Entry points define scene spawn positions. Projects can define overlap triggers with a built-in `changeScene` action; the editor currently authors these by linking a scene goal to a destination scene and entry point. Runtime saves are versioned and separate from project JSON; they retain current position, world flags, and per-scene state. Unsupported schema versions, duplicate IDs, invalid dimensions, out-of-bounds objects, and missing transition destinations are rejected. Top-down scenes use arrows/WASD; the platformer prototype uses left/right or A/D and jumps with Up/W/Space. The sample project is defined in [shared/sampleGameData.js](shared/sampleGameData.js).
+## Project and Room Data
+
+`shared/projectSchema.js` defines project schema version 1. A project has stable scene IDs, a start scene, and rooms with entry points. `shared/levelSchema.js` defines level schema version 1. A room includes:
+
+- `viewport`, `tiles`, `player`, `obstacles`, and `palette`.
+- `entities.enemies`: stable IDs, bounds, health, contact damage, and optional patrol, flyer, or stationary shooter behavior settings.
+- `entities.pickups`: stable IDs and health pickup amounts.
+- `entities.upgrades`: stable IDs, ability IDs, and collectible positions.
+- `entities.switches`: stable IDs, required ability IDs, and the door unlocked by a projectile hit.
+- `entities.doors`: stable IDs, hit points, optional ability/switch requirements, and a destination scene and entry-point ID.
+
+The platformer runtime provides gravity, collision, buffered jumping, facing, projectiles, patrolling and flying enemies, stationary ranged attackers, contact damage, knockback, temporary invulnerability, health/death recovery, pickups, abilities, projectile-activated switches, and shootable room doors. Collectible upgrades unlock abilities: the missile launcher replaces pulse shots with stronger missiles and enables matching relay switches and doors, while Double Jump grants one extra midair jump. Enemy defeats, pickup collection, switch activation, opened doors, and acquired abilities persist in runtime saves, independently from authored room data.
+
+Door destinations and room entities are validated when a project is loaded. Existing overlap-triggered `changeScene` transitions and unversioned legacy level JSON remain supported. The sample project is defined in [shared/sampleGameData.js](shared/sampleGameData.js).
 
 ## Checks
-
-Run the regression suite with:
 
 ```sh
 node --test tests/project.test.js
 ```
 
-## Project Plans
-
-- [Next implementation tasks](TODO_NEXT.md): current status and the immediate work queue.
-- [Long-term game roadmap](game-roadmap.md): shared systems and feature tracks for top-down adventures and side-scrolling metroidvanias.
-
-The engine currently has separate top-down and platformer movement controllers. Creating scenes in the editor, gameplay-triggered transitions, persistent saves, combat, enemies, switches, inventory, and other genre systems remain planned; see [TODO_NEXT.md](TODO_NEXT.md) and [game-roadmap.md](game-roadmap.md).
+See [TODO_NEXT.md](TODO_NEXT.md) for the next implementation targets and [game-roadmap.md](game-roadmap.md) for longer-term scope.

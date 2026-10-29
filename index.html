@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Game Editor / Engine Launcher</title>
+  <title>Emberfall | 2D Game Engine</title>
   <style>
     body {
       margin: 0;
@@ -12,14 +12,15 @@
       align-items: center;
       justify-content: center;
       font-family: Arial, sans-serif;
-      background: #f3f7ff;
-      color: #1f2937;
+      background: #0b1420;
+      color: #d7e9ec;
     }
     .launcher {
       padding: 32px;
       border-radius: 16px;
-      background: #ffffff;
-      box-shadow: 0 16px 40px rgba(15, 23, 42, 0.12);
+      background: #132234;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.3);
+      border: 1px solid #2e485b;
       max-width: 520px;
       width: 100%;
       text-align: center;
@@ -32,7 +33,7 @@
     .launcher p {
       margin: 0 0 28px;
       line-height: 1.6;
-      color: #4b5563;
+      color: #9ab2bc;
     }
     .launcher a {
       display: inline-block;
@@ -42,22 +43,22 @@
       text-decoration: none;
       font-weight: 600;
       color: #ffffff;
-      background: #2563eb;
+      background: #176f70;
       transition: transform 0.16s ease, box-shadow 0.16s ease;
     }
     .launcher a:hover {
       transform: translateY(-2px);
-      box-shadow: 0 12px 24px rgba(37, 99, 235, 0.18);
+      box-shadow: 0 12px 24px rgba(35, 136, 136, 0.25);
     }
   </style>
 </head>
 <body>
   <div class="launcher">
-    <h1>Game App Launcher</h1>
-    <p>Choose a module to open the editor or the engine. These pages are the entry points for the new app structure.</p>
+    <h1>Emberfall Engine</h1>
+    <p>A browser-based 2D metroidvania engine. Play the connected-room combat sample or build a project in the editor.</p>
     <div>
+      <a href="engine/index.html">Play Metroidvania</a>
       <a href="editor/index.html">Open Editor</a>
-      <a href="engine/index.html">Open Engine</a>
     </div>
   </div>
 </body>

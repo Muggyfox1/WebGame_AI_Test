@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Game Engine</title>
+    <title>Emberfall | Metroidvania Engine</title>
     <style>
         html, body {
             height: 100%;
@@ -12,14 +12,16 @@
         }
         body {
             font-family: Arial, sans-serif;
-            background: #eef4ff;
-            color: #0f172a;
+            background: #09121e;
+            color: #d7e9ec;
         }
         .app-shell {
             min-height: 100vh;
-            background: #f8fafc;
+            background: radial-gradient(ellipse at 50% 0%, #17283a 0%, #09121e 64%);
             padding: 28px 32px 40px;
             box-sizing: border-box;
+            max-width: 1200px;
+            margin: 0 auto;
         }
         .engine-header {
             display: flex;
@@ -30,11 +32,12 @@
         }
         h1 {
             margin: 0 0 8px;
-            font-size: 1.8rem;
+            font-size: 1.65rem;
+            letter-spacing: 0.06em;
         }
         p {
             margin: 0;
-            color: #475569;
+            color: #91aeb8;
             line-height: 1.5;
         }
         .controls {
@@ -51,34 +54,40 @@
             padding: 10px 16px;
             font-weight: 600;
             cursor: pointer;
-            background: #2563eb;
+            background: #176f70;
             color: #fff;
             text-decoration: none;
             display: inline-block;
+            font-size: 0.82rem;
         }
+        .controls button:hover,
+        .controls label:hover,
+        .controls .nav-link:hover,
+        .json-input-panel button:hover { background: #238888; }
         .controls input[type="file"] {
             display: none;
         }
         .canvas-frame {
-            border-radius: 16px;
-            border: 1px solid #cbd5e1;
-            background: #fff;
-            padding: 20px;
-            box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+            border-radius: 12px;
+            border: 1px solid #324c5d;
+            background: #0d1926;
+            padding: 14px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.32);
         }
         canvas {
             display: block;
             max-width: 100%;
             height: auto;
             margin: 0 auto;
-            background: #eef4ff;
-            border-radius: 10px;
+            background: #101b2a;
+            border-radius: 5px;
+            image-rendering: pixelated;
         }
         .json-input-panel {
             margin-top: 16px;
             padding: 16px;
-            background: #fff;
-            border: 1px solid #e2e8f0;
+            background: #101b29;
+            border: 1px solid #293e50;
             border-radius: 10px;
             display: flex;
             flex-direction: column;
@@ -86,16 +95,18 @@
         }
         .json-input-panel label {
             font-weight: 600;
-            color: #0f172a;
+            color: #d7e9ec;
         }
         .json-input-panel textarea {
             width: 100%;
-            border: 1px solid #cbd5e1;
+            border: 1px solid #385064;
             border-radius: 8px;
             padding: 10px;
             font: inherit;
             min-height: 140px;
             resize: vertical;
+            background: #0a1420;
+            color: #d7e9ec;
         }
         .json-input-panel button {
             align-self: flex-start;
@@ -104,17 +115,23 @@
             padding: 10px 16px;
             font-weight: 600;
             cursor: pointer;
-            background: #2563eb;
+            background: #176f70;
             color: #fff;
         }
         .status-panel {
             margin-top: 16px;
             padding: 12px 16px;
-            background: #fff;
-            border: 1px solid #e2e8f0;
+            background: #101b29;
+            border: 1px solid #293e50;
             border-radius: 10px;
-            color: #334155;
+            color: #b6cbd0;
             min-height: 24px;
+        }
+        .controls-help {
+            margin: 0 0 14px;
+            color: #8eaab3;
+            font: 12px/1.6 monospace;
+            text-align: right;
         }
         @media (max-width: 760px) {
             .engine-header {
@@ -128,8 +145,8 @@
     <div class="app-shell">
         <header class="engine-header">
             <div>
-                <h1>Sample Game Engine</h1>
-                <p>Use the sample project to explore connected top-down and platformer scenes.</p>
+                <h1>EMBERFALL <span style="color:#76d8c3">/ METROIDVANIA ENGINE</span></h1>
+                <p>Find missiles to power relays, then discover Double Jump in the Foundry.</p>
             </div>
             <div class="controls">
                 <a href="../index.html" class="nav-link">Main Page</a>
@@ -144,6 +161,7 @@
             </div>
         </header>
 
+        <p class="controls-help">MOVE ← / →  ·  JUMP SPACE  ·  AIM UP ↑  ·  FIRE X / J  ·  FIND ABILITIES TO UPGRADE</p>
         <div class="canvas-frame">
             <canvas id="game-canvas"></canvas>
         </div>

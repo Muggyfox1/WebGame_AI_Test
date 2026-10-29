@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import Editor, { applyObjectProperties } from '../editor/editor.js';
+import Editor, { applyObjectProperties, buildRoomGraph, layoutRoomGraph } from '../editor/editor.js';
 import { getSampleGameData, getSampleProjectData } from '../shared/sampleGameData.js';
 import { normalizeLevelData, validateLevelData } from '../shared/levelSchema.js';
 import {
@@ -19,6 +19,370 @@ test('legacy sample data validates and normalizes to schema version 1', () => {
   const sample = getSampleGameData();
   assert.deepEqual(validateLevelData(sample), []);
   assert.equal(normalizeLevelData(sample).schemaVersion, 1);
+});
+
+test('editor tool and workspace controls expose their active state', () => {
+  const previousDocument = globalThis.document;
+  const createElement = () => ({
+    attributes: {},
+    classList: {
+      values: new Set(),
+      toggle(name, active) {
+        if (active) this.values.add(name);
+        else this.values.delete(name);
+      }
+    },
+    setAttribute(name, value) {
+      this.attributes[name] = value;
+    }
+  });
+  const tools = ['select', 'wall', 'erase', 'player', 'enemy', 'pickup', 'upgrade', 'switch', 'door'].map((tool) => ({
+    ...createElement(),
+    dataset: { tool }
+  }));
+  const elements = Object.fromEntries([
+    'tool-hint',
+    'active-tool-name',
+    'canvas-active-tool',
+    'scene-tab',
+    'settings-tab',
+    'world-map-tab',
+    'scene-workspace',
+    'settings-workspace',
+    'world-map-workspace'
+  ].map((id) => [id, createElement()]));
+  const status = createElement();
+  globalThis.document = {
+    documentElement: { dataset: {} },
+    getElementById(id) {
+      return id === 'editor-status' ? status : elements[id];
+    },
+    querySelectorAll(selector) {
+      return selector === '[data-tool]' ? tools : [];
+    }
+  };
+
+  try {
+    const editor = Object.create(Editor.prototype);
+    editor.editTool = 'select';
+    editor.statusEl = status;
+    editor.setTool('select');
+    assert.equal(editor.editTool, 'select');
+    assert.equal(tools[0].attributes['aria-pressed'], 'true');
+    assert.equal(tools[1].attributes['aria-pressed'], 'false');
+    assert.equal(globalThis.document.documentElement.dataset.activeTool, 'select');
+    assert.equal(elements['canvas-active-tool'].textContent, 'Select');
+    editor.setTool('wall');
+    assert.equal(tools[0].classList.values.has('active'), false);
+    assert.equal(tools[1].classList.values.has('active'), true);
+    editor.setTool('enemy');
+    assert.equal(editor.editTool, 'enemy');
+    assert.equal(tools[4].attributes['aria-pressed'], 'true');
+    assert.equal(elements['active-tool-name'].textContent, 'Enemy');
+    assert.equal(elements['canvas-active-tool'].textContent, 'Enemy');
+    editor.setTool('pickup');
+    assert.equal(elements['canvas-active-tool'].textContent, 'Health');
+    editor.setTool('upgrade');
+    editor.setTool('switch');
+    editor.setTool('door');
+    assert.equal(tools[8].attributes['aria-pressed'], 'true');
+    editor.setTool('goal');
+    assert.equal(editor.editTool, 'door');
+
+    editor.showWorkspace('settings');
+    assert.equal(elements['scene-workspace'].hidden, true);
+    assert.equal(elements['settings-workspace'].hidden, false);
+    assert.equal(elements['settings-tab'].attributes['aria-selected'], 'true');
+    editor.showWorkspace('world-map');
+    assert.equal(elements['settings-workspace'].hidden, true);
+    assert.equal(elements['world-map-workspace'].hidden, false);
+    assert.equal(elements['world-map-tab'].attributes['aria-selected'], 'true');
+  } finally {
+    if (previousDocument === undefined) delete globalThis.document;
+    else globalThis.document = previousDocument;
+  }
+});
+
+test('world graph includes door and goal-transition room connections', () => {
+  const project = normalizeProjectData(getSampleProjectData());
+  project.scenes[0].transitions.push({
+    id: 'grotto-goal-exit',
+    trigger: { type: 'overlap', x: 584, y: 256, width: 32, height: 64 },
+    action: { type: 'changeScene', sceneId: 'foundry', entryPointId: 'west' }
+  });
+
+  const graph = buildRoomGraph(project, 'grotto');
+
+  assert.equal(graph.rooms.length, 2);
+  assert.equal(graph.rooms.find((room) => room.id === 'grotto').isCurrent, true);
+  assert.equal(graph.rooms.find((room) => room.id === 'grotto').isStart, true);
+  assert.ok(graph.edges.some((edge) => edge.source === 'grotto'
+    && edge.target === 'foundry' && edge.type === 'door' && edge.label.includes('Western bulkhead')));
+  assert.ok(graph.edges.some((edge) => edge.source === 'foundry'
+    && edge.target === 'grotto' && edge.type === 'door'));
+  assert.ok(graph.edges.some((edge) => edge.source === 'grotto'
+    && edge.target === 'foundry' && edge.type === 'transition' && edge.label.includes('Western bulkhead')));
+});
+
+test('world graph node positions can be rearranged without changing project data', () => {
+  const project = normalizeProjectData(getSampleProjectData());
+  const graph = buildRoomGraph(project, project.startSceneId);
+  const initial = layoutRoomGraph(graph.rooms);
+  const rearrangedPositions = new Map([
+    ['grotto', { x: 470, y: 310 }]
+  ]);
+  const rearranged = layoutRoomGraph(graph.rooms, rearrangedPositions);
+
+  assert.notDeepEqual(rearranged.positions.get('grotto'), initial.positions.get('grotto'));
+  assert.deepEqual(rearranged.positions.get('foundry'), initial.positions.get('foundry'));
+  assert.ok(rearranged.width >= 470 + rearranged.nodeWidth);
+  assert.ok(rearranged.height >= 310 + rearranged.nodeHeight);
+  assert.equal(Object.hasOwn(project.scenes[0], 'graphPosition'), false);
+});
+
+test('canvas tools apply edits during pointer gestures', () => {
+  const project = normalizeProjectData(getSampleProjectData());
+  const editor = Object.create(Editor.prototype);
+  editor.currentProject = project;
+  editor.currentSceneId = project.scenes[0].id;
+  editor.currentLevel = normalizeLevelData(project.scenes[0].level);
+  editor.canvas = { setPointerCapture() {} };
+  editor.renderCurrentLevel = () => {};
+  editor.renderPropertyInspector = () => {};
+  editor.finishEdit = () => {};
+  editor.commitSnapshot = () => {};
+  editor.cellFromPointer = () => ({ x: 10, y: 2 });
+  editor.selectedObject = null;
+  editor.isPointerDown = false;
+  editor.lastPaintedCell = null;
+
+  const gesture = () => {
+    editor.beginGesture({ button: 0, pointerId: 1 });
+    editor.finishGesture();
+  };
+
+  editor.editTool = 'wall';
+  gesture();
+  assert.ok(editor.currentLevel.obstacles.some((wall) => wall.x === 320 && wall.y === 64));
+
+  editor.editTool = 'erase';
+  gesture();
+  assert.equal(editor.currentLevel.obstacles.some((wall) => wall.x === 320 && wall.y === 64), false);
+
+  editor.editTool = 'player';
+  gesture();
+  assert.deepEqual(editor.selectedObject, { type: 'player' });
+  assert.equal(editor.currentLevel.player.x, 320);
+  assert.equal(editor.currentLevel.player.y, 64);
+
+  editor.editTool = 'enemy';
+  gesture();
+  assert.equal(editor.currentLevel.entities.enemies.length, 2);
+  assert.deepEqual(editor.selectedObject, { type: 'enemy', index: 1 });
+
+  for (const [tool, collection] of [['pickup', 'pickups'], ['upgrade', 'upgrades'], ['door', 'doors']]) {
+    editor.editTool = tool;
+    gesture();
+    assert.equal(editor.selectedObject.type, tool);
+    assert.ok(editor.currentLevel.entities[collection].length > 0);
+  }
+
+  editor.editTool = 'switch';
+  editor.cellFromPointer = () => ({ x: 11, y: 3 });
+  gesture();
+  assert.equal(editor.selectedObject.type, 'switch');
+  assert.ok(editor.currentLevel.entities.switches.length > 0);
+});
+
+test('select tool drags room objects on the tile grid and records one edit', () => {
+  const project = normalizeProjectData(getSampleProjectData());
+  const editor = Object.create(Editor.prototype);
+  editor.currentProject = project;
+  editor.currentSceneId = project.scenes[0].id;
+  editor.currentLevel = normalizeLevelData(project.scenes[0].level);
+  editor.editTool = 'select';
+  editor.canvas = { setPointerCapture() {} };
+  editor.pointFromPointer = (event) => event.point;
+  editor.renderCurrentLevel = () => {};
+  editor.renderPropertyInspector = () => {};
+  editor.showStatus = () => {};
+  let committedEdits = 0;
+  editor.commitSnapshot = () => { committedEdits += 1; };
+  editor.finishEdit = () => {};
+
+  const crawler = editor.currentLevel.entities.enemies[0];
+  editor.beginGesture({ button: 0, pointerId: 1, point: { x: 250, y: 300 } });
+  editor.continueGesture({ point: { x: 314, y: 332 } });
+  editor.finishGesture();
+
+  assert.deepEqual(editor.selectedObject, { type: 'enemy', index: 0 });
+  assert.equal(crawler.x, 308);
+  assert.equal(crawler.y, 320);
+  assert.deepEqual(crawler.patrol, { minX: 252, maxX: 408 });
+  assert.equal(committedEdits, 1);
+  assert.equal(editor.isPointerDown, false);
+
+  const wall = editor.currentLevel.obstacles[4];
+  editor.beginGesture({ button: 0, pointerId: 2, point: { x: 360, y: 230 } });
+  editor.continueGesture({ point: { x: 392, y: 230 } });
+  editor.finishGesture();
+  assert.deepEqual(editor.selectedObject, { type: 'wall', index: 4 });
+  assert.equal(wall.x, 376);
+  assert.equal(wall.y, 224);
+  assert.equal(committedEdits, 2);
+});
+
+test('select tool never paints walls, including through the low-level edit path', () => {
+  const editor = Object.create(Editor.prototype);
+  editor.currentLevel = normalizeLevelData(getSampleProjectData().scenes[0].level);
+  editor.editTool = 'select';
+  editor.selectedObject = null;
+  editor.isPointerDown = false;
+  editor.gestureSnapshot = null;
+  editor.renderCurrentLevel = () => {};
+  editor.cellFromPointer = () => ({ x: 10, y: 2 });
+  editor.selectAtPointer = () => {};
+  const before = JSON.stringify(editor.currentLevel.obstacles);
+
+  editor.applyToolToCell({ x: 10, y: 2 });
+  editor.beginGesture({ button: 0, pointerId: 1 });
+
+  assert.equal(JSON.stringify(editor.currentLevel.obstacles), before);
+  assert.equal(editor.isPointerDown, false);
+  assert.equal(editor.gestureSnapshot, null);
+});
+
+test('enemy tool places a valid selectable enemy in the room', () => {
+  const level = normalizeLevelData(getSampleProjectData().scenes[0].level);
+  const editor = Object.create(Editor.prototype);
+  editor.currentLevel = level;
+  editor.editTool = 'enemy';
+  editor.lastPaintedCell = null;
+  editor.renderCurrentLevel = () => {};
+
+  editor.applyToolToCell({ x: 7, y: 5 });
+
+  const enemy = level.entities.enemies.at(-1);
+  assert.equal(enemy.id, 'enemy-1');
+  assert.equal(enemy.x, 224);
+  assert.equal(enemy.y, 160);
+  assert.deepEqual(editor.selectedObject, { type: 'enemy', index: 1 });
+  assert.deepEqual(validateLevelData(level), []);
+
+  const updated = applyObjectProperties(level, editor.selectedObject, {
+    x: 320,
+    y: 160,
+    width: 32,
+    height: 32,
+    color: '#ef5b5b'
+  });
+  assert.equal(updated.entities.enemies[1].x, 320);
+});
+
+test('editor placement tools create visible, valid metroidvania entities', () => {
+  const project = normalizeProjectData(getSampleProjectData());
+  const scene = project.scenes[0];
+  const editor = Object.create(Editor.prototype);
+  editor.currentProject = project;
+  editor.currentSceneId = scene.id;
+  editor.currentLevel = normalizeLevelData(scene.level);
+  editor.lastPaintedCell = null;
+  editor.renderCurrentLevel = () => {};
+
+  for (const [tool, cell] of [
+    ['enemy', { x: 8, y: 6 }],
+    ['pickup', { x: 9, y: 6 }],
+    ['upgrade', { x: 10, y: 6 }],
+    ['door', { x: 18, y: 6 }],
+    ['switch', { x: 11, y: 6 }]
+  ]) {
+    editor.editTool = tool;
+    editor.lastPaintedCell = null;
+    editor.applyToolToCell(cell);
+    assert.equal(editor.selectedObject.type, tool);
+    assert.ok(editor.getSelectedObject());
+  }
+
+  scene.level = editor.currentLevel;
+  assert.deepEqual(validateLevelData(editor.currentLevel), []);
+  assert.deepEqual(validateProjectData(project), []);
+});
+
+test('editor renders every supported entity collection on the room canvas', () => {
+  const project = normalizeProjectData(getSampleProjectData());
+  const scene = project.scenes[0];
+  const level = normalizeLevelData(scene.level);
+  const renderedLabels = [];
+  const context = {
+    clearRect() {},
+    fillRect() {},
+    strokeRect() {},
+    beginPath() {},
+    moveTo() {},
+    lineTo() {},
+    stroke() {},
+    save() {},
+    setLineDash() {},
+    restore() {},
+    fillText(label) { renderedLabels.push(label); }
+  };
+  const canvas = {
+    width: 0,
+    height: 0,
+    getContext() { return context; }
+  };
+  const editor = Object.create(Editor.prototype);
+  editor.currentProject = project;
+  editor.currentSceneId = scene.id;
+  editor.currentEntryPointId = scene.entryPoints[0].id;
+  editor.currentLevel = level;
+  editor.canvas = canvas;
+  editor.context = context;
+  editor.selectedObject = null;
+
+  editor.renderCurrentLevel();
+
+  for (const label of ['EXIT', scene.entryPoints[0].name, '+', 'UP', 'EN', 'SW', 'LOCK']) {
+    assert.ok(renderedLabels.includes(label), `expected editor to draw ${label}`);
+  }
+});
+
+test('door is selectable over the legacy goal marker', () => {
+  const level = normalizeLevelData(getSampleProjectData().scenes[0].level);
+  const editor = Object.create(Editor.prototype);
+  editor.currentLevel = level;
+  editor.pointFromPointer = () => ({ x: 590, y: 270 });
+  editor.renderCurrentLevel = () => {};
+  editor.renderPropertyInspector = () => {};
+  editor.showStatus = () => {};
+
+  editor.selectAtPointer({});
+
+  assert.deepEqual(editor.selectedObject, { type: 'door', index: 0 });
+});
+
+test('door properties update name, destination, entry point, and health', () => {
+  const project = normalizeProjectData(getSampleProjectData());
+  const level = normalizeLevelData(project.scenes[0].level);
+  const doorIndex = level.entities.doors.findIndex((door) => door.id === 'grotto-bulkhead');
+  const updated = applyObjectProperties(level, { type: 'door', index: doorIndex }, {
+    x: 584,
+    y: 256,
+    width: 32,
+    height: 64,
+    color: '#d99b69',
+    name: 'Lower Gate',
+    health: 5,
+    targetSceneId: 'grotto',
+    targetEntryPointId: 'east'
+  });
+
+  assert.equal(updated.entities.doors[doorIndex].name, 'Lower Gate');
+  assert.equal(updated.entities.doors[doorIndex].health, 5);
+  assert.equal(updated.entities.doors[doorIndex].targetSceneId, 'grotto');
+  assert.equal(updated.entities.doors[doorIndex].targetEntryPointId, 'east');
+  project.scenes[0].level = updated;
+  assert.deepEqual(validateProjectData(project), []);
 });
 
 test('legacy level data migrates to a stable one-scene project', () => {
@@ -65,31 +429,86 @@ test('engine loads a project start scene and switches by scene and entry point i
   engine.destroy();
 });
 
-test('sample project defines distinct top-down and platformer scenes', () => {
+test('sample project defines two connected metroidvania platformer rooms', () => {
   const project = normalizeProjectData(getSampleProjectData());
   assert.equal(project.scenes.length, 2);
-  assert.equal(project.scenes[0].controller.type, 'topDown');
+  assert.equal(project.scenes[0].controller.type, 'platformer');
   assert.equal(project.scenes[1].controller.type, 'platformer');
-  assert.ok(project.scenes[1].level.obstacles.some((obstacle) => obstacle.y === 320));
+  assert.ok(project.scenes[0].level.entities.enemies.length > 0);
+  assert.ok(project.scenes[0].level.entities.pickups.length > 0);
+  assert.ok(project.scenes[0].level.entities.doors.length > 0);
 
   const engine = new Engine();
   engine.loadGameData(project);
-  assert.equal(engine.controllerMode, 'topDown');
-  engine.loadScene('platformer', 'start');
+  assert.equal(engine.controllerMode, 'platformer');
+  engine.loadScene('foundry', 'west');
   assert.equal(engine.controllerMode, 'platformer');
   engine.destroy();
 });
 
-test('goal overlap triggers a validated transition to the linked scene entry point', () => {
+test('shooting open a door allows traversal to its linked room entry point', () => {
   const engine = new Engine();
   engine.loadGameData(getSampleProjectData());
-  engine.playerPosition = { x: 620, y: 318 };
-  engine.movePlayer(0);
-  assert.equal(engine.currentSceneId, 'platformer');
-  assert.equal(engine.currentEntryPointId, 'start');
-  assert.deepEqual(engine.playerPosition, { x: 32, y: 264 });
-  assert.equal(engine.runtimeSaveData.sceneStates['top-down'].playerPosition.x, 620);
+  const door = engine.doors[0];
+  engine.playerPosition = { x: door.x - 42, y: door.y + 32 };
+  engine.fireProjectile();
+  engine.updateProjectiles(0.1);
+  assert.equal(door.currentHealth, 3);
+  assert.match(engine.statusMessage, /Missiles upgrade/);
+
+  engine.playerPosition = { x: 380, y: 288 };
+  engine.collectUpgrades();
+  assert.equal(engine.runtimeSaveData.abilities.missiles, true);
+
+  engine.playerPosition = { x: 480, y: 288 };
+  engine.fireProjectile();
+  engine.updateProjectiles(0.1);
+  assert.equal(engine.switches[0].active, true);
+  assert.equal(engine.runtimeSaveData.worldFlags['switch:grotto:grotto-relay'], true);
+
+  engine.playerPosition = { x: door.x - 42, y: door.y + 32 };
+  for (let shot = 0; shot < 2; shot += 1) {
+    engine.fireProjectile();
+    engine.updateProjectiles(0.1);
+  }
+  assert.equal(door.open, true);
+  assert.equal(engine.runtimeSaveData.worldFlags['door:grotto:grotto-bulkhead'], true);
+  engine.playerPosition = { x: door.x - 20, y: door.y + 32 };
+  engine.controller.input.right = true;
+  engine.movePlayer(50);
+  assert.equal(engine.currentSceneId, 'foundry');
+  assert.equal(engine.currentEntryPointId, 'west');
+  assert.deepEqual(engine.playerPosition, { x: 48, y: 288 });
+  assert.ok(engine.runtimeSaveData.sceneStates.grotto.playerPosition.x > door.x - 20);
   engine.destroy();
+});
+
+test('room transitions keep a single animation loop active', () => {
+  const previousRequest = globalThis.requestAnimationFrame;
+  const previousCancel = globalThis.cancelAnimationFrame;
+  const scheduledFrames = [];
+  globalThis.requestAnimationFrame = (callback) => {
+    scheduledFrames.push(callback);
+    return scheduledFrames.length;
+  };
+  globalThis.cancelAnimationFrame = () => {};
+  const engine = new Engine();
+  try {
+    engine.loadGameData(getSampleProjectData());
+    const door = engine.doors[0];
+    door.open = true;
+    engine.playerPosition = { x: door.x - 20, y: door.y + 32 };
+    engine.start();
+    scheduledFrames[0](performance.now() + 16);
+    assert.equal(engine.currentSceneId, 'foundry');
+    assert.equal(scheduledFrames.length, 2);
+  } finally {
+    engine.destroy();
+    if (previousRequest === undefined) delete globalThis.requestAnimationFrame;
+    else globalThis.requestAnimationFrame = previousRequest;
+    if (previousCancel === undefined) delete globalThis.cancelAnimationFrame;
+    else globalThis.cancelAnimationFrame = previousCancel;
+  }
 });
 
 test('runtime save persists current position and restores the project scene', () => {
@@ -101,70 +520,313 @@ test('runtime save persists current position and restores the project scene', ()
   const project = getSampleProjectData();
   const engine = new Engine();
   engine.loadGameData(project);
-  engine.loadScene('platformer', 'start');
+  engine.loadScene('foundry', 'west');
   engine.playerPosition = { x: 160, y: 180 };
+  engine.health = 3;
   engine.runtimeSaveData.worldFlags.doorOpened = true;
   const saved = engine.saveToStorage(storage);
   assert.deepEqual(saved.playerPosition, { x: 160, y: 180 });
+  assert.equal(saved.health, 3);
   assert.equal(saved.worldFlags.doorOpened, true);
-  assert.ok(saved.sceneStates['top-down']);
+  assert.ok(saved.sceneStates.grotto);
 
   const restoredEngine = new Engine();
   restoredEngine.loadGameData(project);
   const restored = restoredEngine.loadFromStorage(storage);
-  assert.equal(restoredEngine.currentSceneId, 'platformer');
+  assert.equal(restoredEngine.currentSceneId, 'foundry');
   assert.deepEqual(restoredEngine.playerPosition, { x: 160, y: 180 });
+  assert.equal(restoredEngine.health, 3);
   assert.equal(restoredEngine.runtimeSaveData.worldFlags.doorOpened, true);
   engine.destroy();
   restoredEngine.destroy();
 });
 
-test('transition validation rejects unknown destination scenes and entry points', () => {
+test('door validation rejects unknown destination scenes and entry points', () => {
   const unknownScene = getSampleProjectData();
-  unknownScene.scenes[0].transitions[0].action.sceneId = 'missing';
+  unknownScene.scenes[0].level.entities.doors[0].targetSceneId = 'missing';
   assert.throws(() => normalizeProjectData(unknownScene), /targets a scene that does not exist/);
   const unknownEntry = getSampleProjectData();
-  unknownEntry.scenes[0].transitions[0].action.entryPointId = 'missing';
+  unknownEntry.scenes[0].level.entities.doors[0].targetEntryPointId = 'missing';
   assert.throws(() => normalizeProjectData(unknownEntry), /targets an entry point that does not exist/);
   const selfTransition = getSampleProjectData();
-  selfTransition.scenes[0].transitions[0].action.sceneId = 'top-down';
+  selfTransition.scenes[0].transitions.push({
+    id: 'loop',
+    trigger: { type: 'overlap', x: 64, y: 64, width: 24, height: 24 },
+    action: { type: 'changeScene', sceneId: 'grotto', entryPointId: 'start' }
+  });
   assert.throws(() => normalizeProjectData(selfTransition), /cannot transition back into its own scene/);
+});
+
+test('switches must use the ability required by their linked door', () => {
+  const mismatchedAbility = getSampleProjectData();
+  mismatchedAbility.scenes[0].level.entities.switches[0].abilityId = 'otherAbility';
+  assert.throws(() => normalizeProjectData(mismatchedAbility), /must require the ability used by its switch/);
+  const mismatchedDoor = getSampleProjectData();
+  mismatchedDoor.scenes[0].level.entities.switches[0].targetDoorId = 'foundry-bulkhead';
+  assert.throws(() => normalizeProjectData(mismatchedDoor), /switch targeting this door/);
+});
+
+test('combat damages the player, defeats enemies, and collects health pickups', () => {
+  const engine = new Engine();
+  engine.loadGameData(getSampleProjectData());
+  const enemy = engine.enemies[0];
+  engine.controller.handleKey({ key: 'x', target: null, preventDefault() {} }, true);
+  engine.updateMetroidvania(0);
+  assert.equal(engine.projectiles.length, 1);
+  assert.equal(engine.projectiles[0].abilityId, null);
+  assert.equal(engine.projectiles[0].damage, 1);
+  engine.projectiles = [];
+
+  engine.playerPosition = { x: enemy.x, y: enemy.y };
+  engine.checkEnemyContact();
+  assert.equal(engine.health, 4);
+  assert.equal(engine.takeDamage(), false);
+  assert.equal(engine.health, 4);
+
+  engine.playerPosition = { x: enemy.x - 40, y: enemy.y };
+  engine.controller.facing = 'right';
+  engine.fireProjectile();
+  engine.updateProjectiles(0.1);
+  assert.equal(enemy.health, 1);
+  engine.playerPosition = { x: 380, y: 288 };
+  engine.collectUpgrades();
+  assert.equal(engine.runtimeSaveData.abilities.missiles, true);
+  assert.equal(engine.upgrades.length, 0);
+  engine.fireProjectile();
+  assert.equal(engine.projectiles.at(-1).damage, 2);
+  assert.equal(engine.projectiles.at(-1).abilityId, 'missiles');
+  assert.equal(engine.projectiles.at(-1).width, 18);
+  assert.equal(engine.statusMessage, 'Missile launched.');
+  engine.playerPosition = { x: enemy.x - 40, y: enemy.y };
+  engine.fireProjectile();
+  engine.updateProjectiles(0.1);
+  assert.equal(engine.enemies.length, 0);
+  assert.equal(engine.runtimeSaveData.worldFlags['enemy:grotto:grotto-crawler'], true);
+
+  engine.playerPosition = { x: engine.pickups[0].x, y: engine.pickups[0].y };
+  engine.collectPickups();
+  assert.equal(engine.health, 5);
+  assert.equal(engine.pickups.length, 0);
+  assert.equal(engine.runtimeSaveData.worldFlags['pickup:grotto:grotto-heart'], true);
+  engine.destroy();
+});
+
+test('flying enemies pursue the player and stationary shooters fire within range', () => {
+  const engine = new Engine();
+  engine.loadGameData(getSampleProjectData());
+  engine.loadScene('foundry', 'west');
+
+  const flyer = engine.enemies.find((enemy) => enemy.id === 'foundry-stalker');
+  const shooter = engine.enemies.find((enemy) => enemy.id === 'foundry-sentry');
+  assert.ok(flyer);
+  assert.ok(shooter);
+
+  engine.playerPosition = { x: 400, y: 288 };
+  const playerCenter = () => ({
+    x: engine.playerPosition.x + engine.gameData.player.size / 2,
+    y: engine.playerPosition.y + engine.gameData.player.size / 2
+  });
+  const distanceToFlyer = () => {
+    const center = playerCenter();
+    return Math.hypot(center.x - (flyer.x + flyer.width / 2), center.y - (flyer.y + flyer.height / 2));
+  };
+  const startDistance = distanceToFlyer();
+  const shooterPosition = { x: shooter.x, y: shooter.y };
+  engine.updateEnemies(0.1);
+  assert.ok(distanceToFlyer() < startDistance);
+  assert.deepEqual({ x: shooter.x, y: shooter.y }, shooterPosition);
+  assert.equal(engine.enemyProjectiles.length, 1);
+  assert.equal(engine.enemyProjectiles[0].remainingRange, shooter.attackRange);
+
+  engine.updateEnemyProjectiles(0.5);
+  assert.equal(engine.health, 4);
+  assert.equal(engine.enemyProjectiles.length, 0);
+
+  engine.playerPosition = { x: 200, y: 288 };
+  shooter.attackCooldownRemaining = 0;
+  engine.updateEnemies(0.1);
+  assert.equal(engine.enemyProjectiles.length, 0);
+  engine.destroy();
+});
+
+test('enemy behaviors and combat settings are validated', () => {
+  const invalidBehavior = getSampleProjectData();
+  invalidBehavior.scenes[1].level.entities.enemies[1].behavior = 'teleport';
+  assert.throws(() => normalizeProjectData(invalidBehavior), /behavior must be patrol, flyer, or shooter/);
+
+  const invalidRange = getSampleProjectData();
+  invalidRange.scenes[1].level.entities.enemies[2].attackRange = 0;
+  assert.throws(() => normalizeProjectData(invalidRange), /attackRange must be a positive number/);
+});
+
+test('up arrow aims upward and fires vertical shots without triggering a jump', () => {
+  const engine = new Engine();
+  engine.loadGameData(getSampleProjectData());
+  const enemy = engine.enemies[0];
+  enemy.x = 244;
+  enemy.y = 256;
+  engine.playerPosition = { x: 244, y: 288 };
+
+  const event = (key) => ({ key, target: null, preventDefault() {} });
+  engine.controller.handleKey(event('ArrowUp'), true);
+  assert.equal(engine.controller.input.aimUp, true);
+  assert.equal(engine.controller.jumpBuffer, 0);
+
+  engine.fireProjectile();
+  const projectile = engine.projectiles[0];
+  assert.equal(projectile.velocityX, 0);
+  assert.ok(projectile.velocityY < 0);
+  assert.equal(projectile.x + projectile.width / 2, engine.playerPosition.x + engine.gameData.player.size / 2);
+  engine.updateProjectiles(0);
+  assert.equal(enemy.health, 1);
+  assert.equal(engine.projectiles.length, 0);
+
+  engine.controller.handleKey(event('ArrowUp'), false);
+  assert.equal(engine.controller.input.aimUp, false);
+  engine.controller.handleKey(event('w'), true);
+  assert.equal(engine.controller.jumpBuffer, 0);
+  engine.controller.handleKey(event(' '), true);
+  assert.equal(engine.controller.jumpBuffer, 120);
+  engine.destroy();
+});
+
+test('platformer movement uses arrows and Space instead of WASD', () => {
+  const engine = new Engine();
+  engine.loadGameData(getSampleProjectData());
+  const controller = engine.controller;
+  const event = (key) => ({ key, target: null, preventDefault() {} });
+
+  controller.handleKey(event('a'), true);
+  controller.handleKey(event('d'), true);
+  controller.handleKey(event('w'), true);
+  assert.equal(controller.input.left, false);
+  assert.equal(controller.input.right, false);
+  assert.equal(controller.jumpBuffer, 0);
+
+  controller.handleKey(event('ArrowLeft'), true);
+  controller.handleKey(event('ArrowRight'), true);
+  controller.handleKey(event(' '), true);
+  assert.equal(controller.input.left, true);
+  assert.equal(controller.input.right, true);
+  assert.equal(controller.jumpBuffer, 120);
+  engine.destroy();
+});
+
+test('upgrades persist across room travel and save restore', () => {
+  const project = getSampleProjectData();
+  const engine = new Engine();
+  engine.loadGameData(project);
+  engine.playerPosition = { x: 380, y: 288 };
+  engine.collectUpgrades();
+  engine.loadScene('foundry', 'west');
+  assert.equal(engine.runtimeSaveData.abilities.missiles, true);
+
+  const save = engine.createSaveData();
+  const restoredEngine = new Engine();
+  restoredEngine.loadGameData(project);
+  restoredEngine.loadSaveData(save);
+  assert.equal(restoredEngine.runtimeSaveData.abilities.missiles, true);
+  assert.equal(restoredEngine.upgrades.length, 1);
+  assert.equal(restoredEngine.upgrades[0].abilityId, 'doubleJump');
+
+  restoredEngine.loadScene('foundry', 'west');
+  assert.equal(restoredEngine.controller.doubleJumpEnabled, false);
+  restoredEngine.controller.isGrounded = true;
+  restoredEngine.controller.queueJump();
+  restoredEngine.controller.update(restoredEngine.playerPosition, restoredEngine.gameData.player,
+    restoredEngine.gameData.viewport, 0, (x, y, size) => restoredEngine.isColliding(x, y, size));
+  assert.equal(restoredEngine.controller.jumpsUsed, 1);
+  restoredEngine.controller.queueJump();
+  restoredEngine.controller.update(restoredEngine.playerPosition, restoredEngine.gameData.player,
+    restoredEngine.gameData.viewport, 0, (x, y, size) => restoredEngine.isColliding(x, y, size));
+  assert.equal(restoredEngine.controller.jumpsUsed, 1);
+  restoredEngine.controller.jumpBuffer = 0;
+
+  restoredEngine.playerPosition = { x: 176, y: 232 };
+  restoredEngine.collectUpgrades();
+  assert.equal(restoredEngine.runtimeSaveData.abilities.doubleJump, true);
+  assert.equal(restoredEngine.controller.doubleJumpEnabled, true);
+  assert.equal(restoredEngine.upgrades.length, 0);
+  const doubleJumpSave = restoredEngine.createSaveData();
+  const finalEngine = new Engine();
+  finalEngine.loadGameData(project);
+  finalEngine.loadSaveData(doubleJumpSave);
+  assert.equal(finalEngine.controller.doubleJumpEnabled, true);
+
+  finalEngine.controller.isGrounded = true;
+  finalEngine.controller.queueJump();
+  finalEngine.controller.update(finalEngine.playerPosition, finalEngine.gameData.player,
+    finalEngine.gameData.viewport, 0, (x, y, size) => finalEngine.isColliding(x, y, size));
+  assert.equal(finalEngine.controller.jumpsUsed, 1);
+  finalEngine.controller.queueJump();
+  finalEngine.controller.update(finalEngine.playerPosition, finalEngine.gameData.player,
+    finalEngine.gameData.viewport, 0, (x, y, size) => finalEngine.isColliding(x, y, size));
+  assert.equal(finalEngine.controller.jumpsUsed, 2);
+  finalEngine.controller.queueJump();
+  finalEngine.controller.update(finalEngine.playerPosition, finalEngine.gameData.player,
+    finalEngine.gameData.viewport, 0, (x, y, size) => finalEngine.isColliding(x, y, size));
+  assert.equal(finalEngine.controller.jumpsUsed, 2);
+  finalEngine.controller.jumpBuffer = 0;
+  finalEngine.controller.velocityY = 900;
+  const landingPosition = { x: 48, y: 288 };
+  finalEngine.controller.update(landingPosition, finalEngine.gameData.player,
+    finalEngine.gameData.viewport, 50, (x, y, size) => finalEngine.isColliding(x, y, size));
+  assert.equal(finalEngine.controller.isGrounded, true);
+  assert.equal(finalEngine.controller.jumpsUsed, 0);
+  engine.destroy();
+  restoredEngine.destroy();
+  finalEngine.destroy();
 });
 
 test('sample project round-trips through editor data and engine scene loading', () => {
   const project = normalizeProjectData(getSampleProjectData());
-  const platformerScene = project.scenes.find((scene) => scene.id === 'platformer');
+  const platformerScene = project.scenes.find((scene) => scene.id === 'foundry');
   const editor = Object.create(Editor.prototype);
   editor.currentProject = project;
   editor.currentSceneId = platformerScene.id;
-  editor.currentEntryPointId = 'start';
+  editor.currentEntryPointId = 'west';
   editor.currentLevel = normalizeLevelData(platformerScene.level);
   editor.currentLevel.player.x = 64;
 
   const exportedProject = editor.getProjectData();
-  assert.equal(exportedProject.startSceneId, 'top-down');
+  assert.equal(exportedProject.startSceneId, 'grotto');
   const playtestProject = editor.getPlaytestProjectData();
-  assert.equal(playtestProject.startSceneId, 'platformer');
+  assert.equal(playtestProject.startSceneId, 'foundry');
   const engine = new Engine();
   engine.loadGameData(playtestProject);
-  assert.equal(engine.currentSceneId, 'platformer');
+  assert.equal(engine.currentSceneId, 'foundry');
   assert.equal(engine.controllerMode, 'platformer');
   assert.equal(engine.playerPosition.x, 64);
   assert.equal(engine.projectData.scenes.length, 2);
   engine.destroy();
 });
 
+test('top-down controller ignores WASD and moves with arrow keys', () => {
+  const engine = new Engine();
+  const level = getSampleGameData();
+  engine.loadGameData(level);
+  const initialPosition = { ...engine.playerPosition };
+  engine.controller.handleKey({ key: 'd', target: null, preventDefault() {} }, true);
+  engine.movePlayer(50);
+  assert.deepEqual(engine.playerPosition, initialPosition);
+
+  engine.controller.handleKey({ key: 'ArrowRight', target: null, preventDefault() {} }, true);
+  engine.movePlayer(50);
+  assert.ok(engine.playerPosition.x > initialPosition.x);
+  engine.destroy();
+});
+
 test('platformer controller falls onto platforms and can jump', () => {
   const engine = new Engine();
   engine.loadGameData(getSampleProjectData());
-  engine.loadScene('platformer', 'start');
+  engine.loadScene('grotto', 'start');
   for (let frame = 0; frame < 20; frame += 1) engine.movePlayer(50);
 
   const floorY = 320 - engine.gameData.player.size;
   assert.ok(Math.abs(engine.playerPosition.y - floorY) < 0.01);
   assert.equal(engine.controller.isGrounded, true);
 
-  engine.controller.queueJump();
+  engine.controller.handleKey({ key: ' ', target: null, preventDefault() {} }, true);
   engine.movePlayer(50);
   assert.ok(engine.playerPosition.y < floorY);
   assert.ok(engine.controller.velocityY < 0);
@@ -174,7 +836,7 @@ test('platformer controller falls onto platforms and can jump', () => {
 test('restarting a platformer resets vertical movement state', () => {
   const engine = new Engine();
   engine.loadGameData(getSampleProjectData());
-  engine.loadScene('platformer', 'start');
+  engine.loadScene('grotto', 'start');
   engine.controller.velocityY = 360;
   engine.controller.isGrounded = true;
   engine.resetRuntimeState();
@@ -186,7 +848,7 @@ test('restarting a platformer resets vertical movement state', () => {
 test('pausing clears held platformer input without resetting velocity', () => {
   const engine = new Engine();
   engine.loadGameData(getSampleProjectData());
-  engine.loadScene('platformer', 'start');
+  engine.loadScene('grotto', 'start');
   engine.isRunning = true;
   engine.state = 'running';
   engine.controller.velocityY = 180;
@@ -270,10 +932,13 @@ test('editor can create, duplicate, rename, and delete scenes with stable IDs', 
   try {
     const editor = Object.create(Editor.prototype);
     editor.currentProject = project;
-    editor.currentSceneId = 'top-down';
+    editor.currentSceneId = 'grotto';
     editor.currentEntryPointId = 'start';
     editor.currentLevel = level;
     editor.currentLevel.tiles = { size: 24, width: 30, height: 18 };
+    editor.currentLevel.viewport = { width: 720, height: 432 };
+    editor.currentLevel.goal.width = 24;
+    editor.currentLevel.goal.height = 24;
     editor.canvas = null;
     editor.context = null;
     editor.jsonOutput = null;
@@ -284,7 +949,7 @@ test('editor can create, duplicate, rename, and delete scenes with stable IDs', 
     editor.buildLevelFromForm = () => normalizeLevelData(level);
 
     editor.deleteScene();
-    assert.equal(editor.currentProject.scenes.some((scene) => scene.id === 'top-down'), true);
+    assert.equal(editor.currentProject.scenes.some((scene) => scene.id === 'grotto'), true);
 
     editor.createScene();
     const createdSceneId = editor.currentSceneId;
@@ -353,7 +1018,7 @@ test('editor can add and update a bounded entry point', () => {
   try {
     const editor = Object.create(Editor.prototype);
     editor.currentProject = project;
-    editor.currentSceneId = 'top-down';
+    editor.currentSceneId = 'grotto';
     editor.currentEntryPointId = 'start';
     editor.currentLevel = level;
     editor.canvas = null;
@@ -367,18 +1032,18 @@ test('editor can add and update a bounded entry point', () => {
     editor.addEntryPoint();
     elements.get('entry-point-name').value = 'North Gate';
     elements.get('entry-point-x').value = '200';
-    elements.get('entry-point-y').value = '240';
+    elements.get('entry-point-y').value = '200';
     elements.get('entry-point-direction').value = 'left';
     editor.applyEntryPoint();
     const entryPoint = editor.getCurrentScene().entryPoints.find((item) => item.id === editor.currentEntryPointId);
     assert.equal(entryPoint.name, 'North Gate');
     assert.equal(entryPoint.x, 200);
-    assert.equal(entryPoint.y, 240);
+    assert.equal(entryPoint.y, 200);
     assert.equal(entryPoint.direction, 'left');
 
     elements.get('entry-point-x').value = '204';
-    elements.get('entry-point-y').value = '240';
-    editor.currentLevel.obstacles = [{ x: 192, y: 240, width: 24, height: 24 }];
+    elements.get('entry-point-y').value = '200';
+    editor.currentLevel.obstacles = [{ x: 192, y: 200, width: 24, height: 24 }];
     editor.applyEntryPoint();
     assert.equal(entryPoint.x, 200);
 
@@ -417,7 +1082,6 @@ test('editor scene switching saves the current scene and loads the selected entr
   });
   const elements = new Map([
     ['scene-selector', makeElement()],
-    ['object-selector', makeElement()],
     ['property-form', makeElement()],
     ['selected-object-name', makeElement()],
     ['undo-button', makeElement()],

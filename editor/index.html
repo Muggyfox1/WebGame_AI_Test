@@ -3,193 +3,270 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Editor</title>
+    <title>Emberfall | World Editor</title>
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
     <div class="editor-root">
-    <div class="layout">
-      <aside class="panel left">
-        <div class="panel-body">
-          <div class="scene-picker">
-            <label for="scene-selector">Scene</label>
-            <select id="scene-selector" name="sceneId" aria-label="Current scene"></select>
-            <label for="start-scene-selector">Project Start Scene</label>
-            <select id="start-scene-selector" name="startSceneId" aria-label="Project start scene"></select>
-            <label for="scene-name-input">Scene Name</label>
-            <input id="scene-name-input" name="sceneName" type="text" maxlength="80" />
-            <div class="scene-actions">
-              <button id="create-scene-button" type="button" title="Create a new scene">New</button>
-              <button id="duplicate-scene-button" type="button" title="Duplicate the current scene">Duplicate</button>
-              <button id="rename-scene-button" type="button" title="Rename the current scene">Rename</button>
-              <button id="delete-scene-button" type="button" title="Delete the current scene">Delete</button>
-            </div>
-          </div>
-          <div class="toolbox">
-            <div class="toolbox-title">Toolbox</div>
-            <div class="toolbox-controls">
-              <label class="tool-select">
-                Tool
-                <select id="edit-tool" name="editTool">
-                  <option value="select">Select</option>
-                  <option value="wall">Wall</option>
-                  <option value="erase">Erase</option>
-                  <option value="player">Player</option>
-                  <option value="goal">Goal</option>
-                </select>
-              </label>
-              <button id="place-player-button" type="button">Place Player</button>
-              <button id="place-goal-button" type="button">Place Goal</button>
-            </div>
-          </div>
-        </div>
-      </aside>
+      <header class="editor-header">
+        <a class="brand" href="../index.html" aria-label="Emberfall home">EMBERFALL <span>WORLD EDITOR</span></a>
+        <span class="header-hint">Build a room. Connect your world.</span>
+        <a href="../engine/index.html" class="play-link">Open Engine</a>
+      </header>
 
-      <main class="main-area">
-        <header class="tabs">
-          <button class="tab active" data-tab="scene">Scene</button>
-          <button class="tab" data-tab="assets">Assets</button>
-          <button class="tab" data-tab="settings">Settings</button>
-          <a href="../index.html" class="nav-link">Main Page</a>
-        </header>
-        <div class="tab-content" id="scene">
+      <div class="layout">
+        <aside class="panel left" aria-label="Scene and tools">
+          <section class="scene-picker">
+            <label for="scene-selector">Current room</label>
+            <select id="scene-selector" name="sceneId" aria-label="Current scene"></select>
+            <details class="compact-details">
+              <summary>Manage rooms</summary>
+              <div class="details-content">
+                <label for="scene-name-input">Room name</label>
+                <input id="scene-name-input" name="sceneName" type="text" maxlength="80" />
+                <div class="scene-actions">
+                  <button id="create-scene-button" type="button">New</button>
+                  <button id="duplicate-scene-button" type="button">Duplicate</button>
+                  <button id="rename-scene-button" type="button">Rename</button>
+                  <button id="delete-scene-button" type="button">Delete</button>
+                </div>
+              </div>
+            </details>
+          </section>
+
+          <section class="toolbox">
+            <h2>Tools</h2>
+            <div class="tool-actions" role="toolbar" aria-label="Editor tools">
+              <button type="button" class="tool-button active" data-tool="select" aria-pressed="true">Select</button>
+              <button type="button" class="tool-button" data-tool="wall" aria-pressed="false">Wall</button>
+              <button type="button" class="tool-button" data-tool="erase" aria-pressed="false">Erase</button>
+              <button type="button" class="tool-button" data-tool="player" aria-pressed="false">Player</button>
+              <button type="button" class="tool-button" data-tool="enemy" aria-pressed="false">Enemy</button>
+              <button type="button" class="tool-button" data-tool="pickup" aria-pressed="false">Health</button>
+              <button type="button" class="tool-button" data-tool="upgrade" aria-pressed="false">Upgrade</button>
+              <button type="button" class="tool-button" data-tool="switch" aria-pressed="false">Switch</button>
+              <button type="button" class="tool-button" data-tool="door" aria-pressed="false">Door</button>
+            </div>
+            <p class="active-tool-readout" aria-live="polite">
+              Active tool <strong id="active-tool-name">Select</strong>
+            </p>
+            <p id="tool-hint" class="tool-hint">Select an object on the room canvas.</p>
+          </section>
+        </aside>
+
+        <main class="main-area">
+          <nav class="workspace-tabs" role="tablist" aria-label="Editor workspace">
+            <button type="button" class="workspace-tab active" id="scene-tab" role="tab" aria-selected="true" aria-controls="scene-workspace">Room</button>
+            <button type="button" class="workspace-tab" id="settings-tab" role="tab" aria-selected="false" aria-controls="settings-workspace">Settings</button>
+            <button type="button" class="workspace-tab" id="world-map-tab" role="tab" aria-selected="false" aria-controls="world-map-workspace">World Map</button>
+          </nav>
+          <section id="scene-workspace" class="workspace-panel" role="tabpanel" aria-labelledby="scene-tab">
           <div class="toolbar">
-            <span>Scene preview</span>
+            <span class="room-title">Room canvas</span>
+            <span class="active-tool-badge">Tool: <strong id="canvas-active-tool">Select</strong></span>
             <div class="toolbar-actions">
               <button id="undo-button" type="button" title="Undo (Ctrl+Z)" disabled>Undo</button>
               <button id="redo-button" type="button" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
-              <button id="refresh-preview-button" type="button">Refresh Preview</button>
-              <button id="playtest-button" type="button">Playtest</button>
+              <button id="refresh-preview-button" type="button">Refresh</button>
+              <button id="playtest-button" type="button" class="primary-button">Playtest</button>
             </div>
           </div>
           <div class="canvas-shell">
-            <canvas id="editor-canvas"></canvas>
+            <canvas id="editor-canvas" aria-label="Editable room canvas"></canvas>
           </div>
-        </div>
-          <div class="tab-content hidden" id="assets">
-            <div class="panel-body">Assets list</div>
-          </div>
-          <div class="tab-content hidden" id="settings">
-            <div class="panel-body">
-              <form id="level-form" class="level-form">
-                <label>
-                  Level Name
-                  <input id="level-name" name="name" value="Starter Level" />
-                </label>
-                <label>
-                  Description
-                  <input id="level-description" name="description" value="A handcrafted starter scene." />
-                </label>
-                <label>
-                  Width (tiles)
-                  <input id="level-width" name="width" type="number" min="8" max="40" value="12" />
-                </label>
-                <label>
-                  Height (tiles)
-                  <input id="level-height" name="height" type="number" min="8" max="30" value="8" />
-                </label>
-                <label>
-                  Tile Size
-                  <input id="tile-size" name="tileSize" type="number" min="16" max="64" value="16" />
-                </label>
-                <div class="form-actions">
-                  <button type="submit">Create Level</button>
-                  <button id="load-sample-button" type="button">Load Sample</button>
+          </section>
+          <section id="settings-workspace" class="workspace-panel settings-workspace" role="tabpanel" aria-labelledby="settings-tab" hidden>
+            <section class="project-settings">
+              <h2>World settings</h2>
+              <p>Choose the room where a new game begins.</p>
+              <label for="start-scene-selector">World start room</label>
+              <select id="start-scene-selector" name="startSceneId" aria-label="Project start scene"></select>
+            </section>
+            <div class="settings-sections">
+              <details class="settings-details">
+                <summary>Entry points</summary>
+                <section class="details-content scene-data-editor">
+                  <label for="entry-point-selector">Room entry</label>
+                  <select id="entry-point-selector" aria-label="Select an entry point"></select>
+                  <label for="entry-point-name">Name</label>
+                  <input id="entry-point-name" type="text" maxlength="80" />
+                  <div class="property-form entry-point-position">
+                    <label for="entry-point-x">X <input id="entry-point-x" type="number" step="any" /></label>
+                    <label for="entry-point-y">Y <input id="entry-point-y" type="number" step="any" /></label>
+                  </div>
+                  <label for="entry-point-direction">Facing</label>
+                  <select id="entry-point-direction">
+                    <option value="down">Down</option>
+                    <option value="up">Up</option>
+                    <option value="left">Left</option>
+                    <option value="right">Right</option>
+                  </select>
+                  <div class="scene-actions">
+                    <button id="add-entry-point-button" type="button">Add</button>
+                    <button id="apply-entry-point-button" type="button">Apply</button>
+                    <button id="delete-entry-point-button" type="button">Delete</button>
+                  </div>
+                </section>
+              </details>
+
+              <details class="settings-details">
+                <summary>Goal transition</summary>
+                <section class="details-content scene-data-editor">
+                  <label for="transition-scene-selector">Destination room</label>
+                  <select id="transition-scene-selector" aria-label="Transition destination scene"></select>
+                  <label for="transition-entry-selector">Destination entry</label>
+                  <select id="transition-entry-selector" aria-label="Transition destination entry point"></select>
+                  <button id="link-goal-button" type="button">Link goal to room</button>
+                  <ul id="transition-list" class="transition-list"></ul>
+                </section>
+              </details>
+
+              <details class="settings-details">
+                <summary>Room settings</summary>
+                <section class="details-content">
+                  <form id="level-form" class="level-form">
+                    <label>
+                      Room name
+                      <input id="level-name" name="name" value="Starter Level" />
+                    </label>
+                    <label>
+                      Description
+                      <input id="level-description" name="description" value="A handcrafted starter scene." />
+                    </label>
+                    <div class="size-fields">
+                      <label>
+                        Width (tiles)
+                        <input id="level-width" name="width" type="number" min="8" max="40" value="12" />
+                      </label>
+                      <label>
+                        Height (tiles)
+                        <input id="level-height" name="height" type="number" min="8" max="30" value="8" />
+                      </label>
+                      <label>
+                        Tile size
+                        <input id="tile-size" name="tileSize" type="number" min="16" max="64" value="16" />
+                      </label>
+                    </div>
+                    <div class="form-actions">
+                      <button type="submit">Resize room</button>
+                      <button id="load-sample-button" type="button" class="secondary-button">Load sample</button>
+                    </div>
+                  </form>
+                </section>
+              </details>
+
+              <details class="settings-details project-details">
+                <summary>Import / export</summary>
+                <div class="details-content project-actions">
+                  <button id="export-json-button" type="button" class="export-button">Copy project JSON</button>
+                  <button id="download-json-button" type="button" class="export-button secondary-button">Download project</button>
+                  <label for="import-json-file" class="export-button secondary-button file-button">Import project</label>
+                  <input id="import-json-file" type="file" accept="application/json,.json" class="visually-hidden" />
                 </div>
-              </form>
+              </details>
             </div>
-          </div>
+          </section>
+          <section id="world-map-workspace" class="workspace-panel world-map-workspace" role="tabpanel" aria-labelledby="world-map-tab" hidden>
+            <div class="world-map-heading">
+              <div>
+                <h2>Room connections</h2>
+                <p>Drag rooms to rearrange this temporary view. Select a room to edit it.</p>
+              </div>
+              <div class="world-map-legend" aria-label="Connection types">
+                <span><i class="legend-door"></i> Door</span>
+                <span><i class="legend-transition"></i> Goal transition</span>
+                <button id="reset-world-map-button" type="button">Reset layout</button>
+              </div>
+            </div>
+            <div class="world-map-canvas">
+              <svg id="world-graph" class="world-graph" role="img" aria-label="Graph of connected rooms"></svg>
+            </div>
+          </section>
         </main>
 
-        <aside class="panel right">
-          <h3>Inspector</h3>
-          <div class="panel-body">
-            <div id="editor-status" class="status-text">Create a level to preview it.</div>
-            <section class="property-inspector" aria-live="polite">
-              <h4 id="selected-object-name">No object selected</h4>
-              <label class="object-picker" for="object-selector">
-                Object
-                <select id="object-selector" aria-label="Select an object to inspect">
-                  <option value="">No object selected</option>
-                </select>
-              </label>
-              <form id="property-form" class="property-form" hidden>
-                <label data-property-group="position">
-                  X
-                  <input id="property-x" name="x" type="number" step="any" required />
-                </label>
-                <label data-property-group="position">
-                  Y
-                  <input id="property-y" name="y" type="number" step="any" required />
-                </label>
-                <label data-property-group="size">
-                  Size
-                  <input id="property-size" name="size" type="number" min="1" step="any" />
-                </label>
-                <label data-property-group="dimensions">
-                  Width
-                  <input id="property-width" name="width" type="number" min="1" step="any" />
-                </label>
-                <label data-property-group="dimensions">
-                  Height
-                  <input id="property-height" name="height" type="number" min="1" step="any" />
-                </label>
-                <label data-property-group="speed">
-                  Speed
-                  <input id="property-speed" name="speed" type="number" min="1" step="any" />
-                </label>
-                <label data-property-group="color">
-                  Color
-                  <input id="property-color" name="color" type="text" required />
-                </label>
-                <button type="submit">Apply Properties</button>
-              </form>
-            </section>
-            <section class="scene-data-editor">
-              <h4>Entry Points</h4>
-              <label for="entry-point-selector">Entry Point</label>
-              <select id="entry-point-selector" aria-label="Select an entry point"></select>
-              <label for="entry-point-name">Name</label>
-              <input id="entry-point-name" type="text" maxlength="80" />
-              <div class="property-form entry-point-position">
-                <label for="entry-point-x">X <input id="entry-point-x" type="number" step="any" /></label>
-                <label for="entry-point-y">Y <input id="entry-point-y" type="number" step="any" /></label>
-              </div>
-              <label for="entry-point-direction">Facing</label>
-              <select id="entry-point-direction">
-                <option value="down">Down</option>
-                <option value="up">Up</option>
-                <option value="left">Left</option>
-                <option value="right">Right</option>
-              </select>
-              <div class="scene-actions">
-                <button id="add-entry-point-button" type="button">Add</button>
-                <button id="apply-entry-point-button" type="button">Apply</button>
-                <button id="delete-entry-point-button" type="button">Delete</button>
-              </div>
-            </section>
-            <section class="scene-data-editor">
-              <h4>Goal Transition</h4>
-              <label for="transition-scene-selector">Destination Scene</label>
-              <select id="transition-scene-selector" aria-label="Transition destination scene"></select>
-              <label for="transition-entry-selector">Destination Entry Point</label>
-              <select id="transition-entry-selector" aria-label="Transition destination entry point"></select>
-              <button id="link-goal-button" type="button">Link Goal to Scene</button>
-              <ul id="transition-list" class="transition-list"></ul>
-            </section>
-            <button id="export-json-button" type="button" class="export-button">Copy JSON</button>
-            <button id="download-json-button" type="button" class="export-button">Download JSON</button>
-            <label for="import-json-file" class="export-button file-button">Import JSON</label>
-            <input id="import-json-file" type="file" accept="application/json,.json" class="visually-hidden" />
-            <pre id="json-output" class="json-output"></pre>
+        <aside class="panel right" aria-label="Room inspector">
+          <div class="inspector-heading">
+            <h2>Inspector</h2>
           </div>
+
+          <section class="property-inspector" aria-live="polite">
+            <h3 id="selected-object-name">No object selected</h3>
+            <form id="property-form" class="property-form" hidden>
+              <label data-property-group="position">
+                X
+                <input id="property-x" name="x" type="number" step="any" required />
+              </label>
+              <label data-property-group="position">
+                Y
+                <input id="property-y" name="y" type="number" step="any" required />
+              </label>
+              <label data-property-group="size">
+                Size
+                <input id="property-size" name="size" type="number" min="1" step="any" />
+              </label>
+              <label data-property-group="dimensions">
+                Width
+                <input id="property-width" name="width" type="number" min="1" step="any" />
+              </label>
+              <label data-property-group="dimensions">
+                Height
+                <input id="property-height" name="height" type="number" min="1" step="any" />
+              </label>
+              <label data-property-group="speed">
+                Speed
+                <input id="property-speed" name="speed" type="number" min="1" step="any" />
+              </label>
+              <label data-property-group="color">
+                Color
+                <input id="property-color" name="color" type="text" required />
+              </label>
+              <fieldset class="entity-property-group" data-entity-group="enemy" hidden>
+                <legend>Enemy settings</legend>
+                <label>Health <input id="entity-health" type="number" min="1" step="1" /></label>
+                <label>Damage <input id="entity-damage" type="number" min="1" step="1" /></label>
+              </fieldset>
+              <fieldset class="entity-property-group" data-entity-group="pickup" hidden>
+                <legend>Health pickup</legend>
+                <label>Health restored <input id="entity-amount" type="number" min="1" step="1" /></label>
+              </fieldset>
+              <fieldset class="entity-property-group" data-entity-group="upgrade" hidden>
+                <legend>Upgrade settings</legend>
+                <label>Name <input id="entity-name" type="text" maxlength="80" /></label>
+                <label>Ability <select id="entity-ability-id">
+                  <option value="missiles">Missiles</option>
+                  <option value="doubleJump">Double Jump</option>
+                </select></label>
+              </fieldset>
+              <fieldset class="entity-property-group" data-entity-group="switch" hidden>
+                <legend>Switch settings</legend>
+                <label>Name <input id="switch-name" type="text" maxlength="80" /></label>
+                <label>Ability <select id="switch-ability-id">
+                  <option value="missiles">Missiles</option>
+                  <option value="doubleJump">Double Jump</option>
+                </select></label>
+                <label>Target door <select id="entity-target-door"></select></label>
+              </fieldset>
+              <fieldset class="entity-property-group" data-entity-group="door" hidden>
+                <legend>Door destination</legend>
+                <label>Door name <input id="door-name" type="text" maxlength="80" /></label>
+                <label>Destination room <select id="door-target-scene"></select></label>
+                <label>Destination entry <select id="door-target-entry"></select></label>
+                <label>Door health <input id="door-health" type="number" min="1" step="1" /></label>
+              </fieldset>
+              <button type="submit">Apply properties</button>
+            </form>
+          </section>
+
         </aside>
       </div>
+      <footer class="editor-status-bar">
+        <span class="status-indicator" aria-hidden="true"></span>
+        <span id="editor-status" role="status" aria-live="polite">Create a level to preview it.</span>
+      </footer>
     </div>
 
     <script type="module">
       import Editor from "./editor.js";
-      import "./ui.js";
 
       const editor = new Editor();
       editor.init();

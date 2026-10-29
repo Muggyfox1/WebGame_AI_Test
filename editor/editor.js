@@ -1,6 +1,6 @@
 import { getSampleProjectData } from '../shared/sampleGameData.js';
 import { normalizeLevelData, validateLevelData } from '../shared/levelSchema.js';
-import { normalizeProjectData } from '../shared/projectSchema.js';
+import { normalizeProjectData, validateProjectData } from '../shared/projectSchema.js';
 
 const DRAFT_KEY = 'editor-created-level';
 const PLAYTEST_KEY = 'editor-playtest-level';
@@ -14,15 +14,24 @@ function rectanglesOverlap(first, second) {
 }
 
 export function applyObjectProperties(levelData, selection, values) {
-  if (!selection || !['player', 'goal', 'wall'].includes(selection.type)) {
-    throw new Error('Select a player, goal, or wall first.');
+  const entityCollections = {
+    enemy: 'enemies',
+    pickup: 'pickups',
+    upgrade: 'upgrades',
+    switch: 'switches',
+    door: 'doors'
+  };
+  if (!selection || !['player', 'goal', 'wall', ...Object.keys(entityCollections)].includes(selection.type)) {
+    throw new Error('Select an editable room object first.');
   }
   const level = JSON.parse(JSON.stringify(levelData));
   const target = selection.type === 'player'
     ? level.player
     : selection.type === 'goal'
       ? level.goal
-      : level.obstacles[selection.index];
+      : selection.type === 'wall'
+        ? level.obstacles[selection.index]
+        : level.entities?.[entityCollections[selection.type]]?.[selection.index];
   if (!target) throw new Error('The selected object no longer exists.');
 
   const numericProperties = selection.type === 'player'
@@ -42,10 +51,63 @@ export function applyObjectProperties(levelData, selection, values) {
   if (!color || (!isHexColor && !isBrowserColor)) throw new Error('Enter a valid CSS color.');
   target.color = color;
 
+  if (selection.type === 'enemy') {
+    ['health', 'damage'].forEach((property) => {
+      if (values[property] === undefined) return;
+      const value = Number(values[property]);
+      if (!Number.isInteger(value) || value <= 0) throw new Error(`${property} must be a positive whole number.`);
+      target[property] = value;
+    });
+  } else if (selection.type === 'pickup') {
+    if (values.amount !== undefined) {
+      const amount = Number(values.amount);
+      if (!Number.isInteger(amount) || amount <= 0) throw new Error('Health restored must be a positive whole number.');
+      target.amount = amount;
+    }
+  } else if (selection.type === 'upgrade' || selection.type === 'switch') {
+    if (values.name !== undefined) target.name = String(values.name).trim();
+    if (values.abilityId !== undefined) target.abilityId = String(values.abilityId).trim();
+    if (selection.type === 'switch' && values.targetDoorId !== undefined) {
+      const previousDoorId = target.targetDoorId;
+      target.targetDoorId = String(values.targetDoorId).trim();
+      const previousDoor = level.entities.doors.find((door) => door.id === previousDoorId);
+      if (previousDoor?.requiresSwitchId === target.id) delete previousDoor.requiresSwitchId;
+      const targetDoor = level.entities.doors.find((door) => door.id === target.targetDoorId);
+      if (!targetDoor) throw new Error('Select a door for this switch.');
+      targetDoor.requiresSwitchId = target.id;
+      targetDoor.requiresAbility = target.abilityId;
+    }
+    if (!target.name) throw new Error('Name must not be empty.');
+    if (!target.abilityId) throw new Error('Ability ID must not be empty.');
+  } else if (selection.type === 'door') {
+    if (values.name !== undefined) target.name = String(values.name).trim();
+    if (values.health !== undefined) {
+      const health = Number(values.health);
+      if (!Number.isInteger(health) || health <= 0) throw new Error('Door health must be a positive whole number.');
+      target.health = health;
+    }
+    if (values.targetSceneId !== undefined) target.targetSceneId = String(values.targetSceneId);
+    if (values.targetEntryPointId !== undefined) target.targetEntryPointId = String(values.targetEntryPointId);
+    if (!target.name) throw new Error('Door name must not be empty.');
+    if (!target.targetSceneId || !target.targetEntryPointId) {
+      throw new Error('Choose a destination room and entry point for the door.');
+    }
+  }
+
   if (selection.type === 'wall') {
     const tileSize = level.tiles?.size || 1;
     if (numericProperties.some((property) => target[property] % tileSize !== 0)) {
       throw new Error(`Wall position and dimensions must align to the ${tileSize}px tile grid.`);
+    }
+  } else if (selection.type === 'enemy') {
+    const tileSize = level.tiles?.size || 1;
+    target.patrol = {
+      minX: Math.min(target.patrol?.minX ?? target.x, target.x),
+      maxX: Math.max(target.patrol?.maxX ?? target.x + target.width, target.x + target.width)
+    };
+    if (target.patrol.maxX - target.patrol.minX < tileSize) {
+      target.patrol.maxX = Math.min(level.viewport.width, target.patrol.minX + tileSize);
+      target.patrol.minX = Math.max(0, target.patrol.maxX - tileSize);
     }
   }
 
@@ -73,11 +135,76 @@ export function applyObjectProperties(levelData, selection, values) {
   return level;
 }
 
+export function buildRoomGraph(project, currentSceneId) {
+  const rooms = project.scenes.map((scene, index) => ({
+    id: scene.id,
+    name: scene.name,
+    index,
+    isStart: scene.id === project.startSceneId,
+    isCurrent: scene.id === currentSceneId,
+    entryPoints: scene.entryPoints || []
+  }));
+  const edges = [];
+
+  project.scenes.forEach((scene) => {
+    (scene.level.entities?.doors || []).forEach((door) => {
+      const destination = project.scenes.find((candidate) => candidate.id === door.targetSceneId);
+      if (!destination) return;
+      const entryPoint = destination.entryPoints?.find((candidate) => candidate.id === door.targetEntryPointId);
+      edges.push({
+        source: scene.id,
+        target: destination.id,
+        type: 'door',
+        label: `${door.name || door.id} → ${entryPoint?.name || door.targetEntryPointId}`
+      });
+    });
+    (scene.transitions || []).forEach((transition) => {
+      const destination = project.scenes.find((candidate) => candidate.id === transition.action.sceneId);
+      if (!destination) return;
+      const entryPoint = destination.entryPoints?.find((candidate) => candidate.id === transition.action.entryPointId);
+      edges.push({
+        source: scene.id,
+        target: destination.id,
+        type: 'transition',
+        label: `Goal → ${entryPoint?.name || transition.action.entryPointId}`
+      });
+    });
+  });
+
+  return { rooms, edges };
+}
+
+export function layoutRoomGraph(rooms, savedPositions = new Map()) {
+  const columns = Math.min(3, Math.max(1, rooms.length));
+  const columnGap = 285;
+  const rowGap = 175;
+  const nodeWidth = 230;
+  const nodeHeight = 120;
+  const margin = 35;
+  const positions = new Map(rooms.map((room) => {
+    const saved = savedPositions.get(room.id);
+    return [room.id, saved
+      ? { x: Math.max(margin, saved.x), y: Math.max(margin, saved.y) }
+      : {
+        x: margin + (room.index % columns) * columnGap,
+        y: margin + Math.floor(room.index / columns) * rowGap
+      }];
+  }));
+  const width = Math.max(
+    margin * 2 + columns * columnGap,
+    ...[...positions.values()].map(({ x }) => x + nodeWidth + margin)
+  );
+  const height = Math.max(
+    margin * 2 + Math.ceil(rooms.length / columns) * rowGap,
+    ...[...positions.values()].map(({ y }) => y + nodeHeight + margin)
+  );
+  return { positions, width, height, nodeWidth, nodeHeight };
+}
+
 export default class Editor {
   constructor() {
     this.form = document.getElementById('level-form');
     this.canvas = document.getElementById('editor-canvas');
-    this.jsonOutput = document.getElementById('json-output');
     this.statusEl = document.getElementById('editor-status');
     this.context = this.canvas?.getContext('2d') ?? null;
     this.currentProject = null;
@@ -85,16 +212,23 @@ export default class Editor {
     this.currentEntryPointId = null;
     this.currentLevel = null;
     this.selectedObject = null;
-    this.editTool = 'wall';
+    this.editTool = 'select';
     this.isPointerDown = false;
     this.gestureSnapshot = null;
+    this.gestureKind = null;
+    this.objectDrag = null;
     this.lastPaintedCell = null;
     this.history = [];
     this.historyIndex = -1;
+    this.graphPositions = new Map();
+    this.graphDrag = null;
+    this.graphSuppressClickUntil = 0;
   }
 
   init() {
+    this.editTool = 'select';
     this.bindEvents();
+    this.setTool('select');
     if (!this.restoreDraft()) this.loadSampleLevel();
   }
 
@@ -122,16 +256,26 @@ export default class Editor {
     document.getElementById('apply-entry-point-button')?.addEventListener('click', () => this.applyEntryPoint());
     document.getElementById('delete-entry-point-button')?.addEventListener('click', () => this.deleteEntryPoint());
     document.getElementById('transition-scene-selector')?.addEventListener('change', () => this.populateTransitionEntrySelector());
+    document.getElementById('door-target-scene')?.addEventListener('change', (event) => {
+      this.populateDoorEntrySelector(event.target.value);
+    });
     document.getElementById('link-goal-button')?.addEventListener('click', () => this.linkGoalToScene());
-    document.getElementById('object-selector')?.addEventListener('change', (event) => this.selectObjectFromControl(event.target.value));
     document.getElementById('property-form')?.addEventListener('submit', (event) => this.applySelectedProperties(event));
 
-    document.getElementById('edit-tool')?.addEventListener('change', (event) => {
-      this.editTool = event.target.value;
-      this.showStatus(`Tool set to ${this.editTool}.`);
+    document.querySelectorAll('[data-tool]').forEach((button) => {
+      button.addEventListener('click', () => this.setTool(button.dataset.tool));
     });
-    document.getElementById('place-player-button')?.addEventListener('click', () => this.setTool('player'));
-    document.getElementById('place-goal-button')?.addEventListener('click', () => this.setTool('goal'));
+    document.getElementById('scene-tab')?.addEventListener('click', () => this.showWorkspace('scene'));
+    document.getElementById('settings-tab')?.addEventListener('click', () => this.showWorkspace('settings'));
+    document.getElementById('world-map-tab')?.addEventListener('click', () => this.showWorkspace('world-map'));
+    document.getElementById('reset-world-map-button')?.addEventListener('click', () => {
+      this.graphPositions.clear();
+      this.renderWorldGraph();
+    });
+    const graphSvg = document.getElementById('world-graph');
+    graphSvg?.addEventListener('pointermove', (event) => this.handleGraphPointerMove(event));
+    graphSvg?.addEventListener('pointerup', (event) => this.finishGraphDrag(event));
+    graphSvg?.addEventListener('pointercancel', (event) => this.finishGraphDrag(event));
 
     this.canvas?.addEventListener('pointerdown', (event) => this.beginGesture(event));
     this.canvas?.addEventListener('pointermove', (event) => this.continueGesture(event));
@@ -142,12 +286,257 @@ export default class Editor {
   }
 
   setTool(tool) {
+    if (!['select', 'wall', 'erase', 'player', 'enemy', 'pickup', 'upgrade', 'switch', 'door'].includes(tool)) return;
     this.editTool = tool;
-    const select = document.getElementById('edit-tool');
-    if (select) select.value = tool;
-    this.showStatus(tool === 'player' || tool === 'goal'
-      ? `Click the preview to place the ${tool}.`
-      : `Tool set to ${tool}.`);
+    document.documentElement.dataset.activeTool = tool;
+    document.querySelectorAll('[data-tool]').forEach((button) => {
+      const active = button.dataset.tool === tool;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+    const activeToolName = tool === 'pickup'
+      ? 'Health'
+      : `${tool[0].toUpperCase()}${tool.slice(1)}`;
+    const activeToolLabel = document.getElementById('active-tool-name');
+    const canvasToolLabel = document.getElementById('canvas-active-tool');
+    if (activeToolLabel) activeToolLabel.textContent = activeToolName;
+    if (canvasToolLabel) canvasToolLabel.textContent = activeToolName;
+    const hint = document.getElementById('tool-hint');
+    if (hint) {
+      hint.textContent = tool === 'select'
+        ? 'Click an object to select it, then drag to move it.'
+        : tool === 'wall' || tool === 'erase'
+          ? `Click or drag to ${tool === 'wall' ? 'paint walls' : 'erase walls'}.`
+          : `Click the room canvas to place the ${tool}.`;
+    }
+    this.showStatus(['player', 'enemy', 'pickup', 'upgrade', 'switch', 'door'].includes(tool)
+      ? `Place ${activeToolName}: click a cell on the room canvas.`
+      : `Active tool: ${tool}.`);
+  }
+
+  showWorkspace(name) {
+    const workspaces = [
+      ['scene', 'scene-tab', 'scene-workspace'],
+      ['settings', 'settings-tab', 'settings-workspace'],
+      ['world-map', 'world-map-tab', 'world-map-workspace']
+    ];
+    workspaces.forEach(([workspaceName, tabId, panelId]) => {
+      const active = name === workspaceName;
+      const tab = document.getElementById(tabId);
+      const panel = document.getElementById(panelId);
+      tab?.classList.toggle('active', active);
+      tab?.setAttribute('aria-selected', String(active));
+      if (panel) panel.hidden = !active;
+    });
+    if (name === 'world-map') this.renderWorldGraph();
+  }
+
+  renderWorldGraph() {
+    const svg = document.getElementById('world-graph');
+    if (!svg || !this.currentProject) return;
+    const namespace = 'http://www.w3.org/2000/svg';
+    const createSvgElement = (tag, attributes = {}) => {
+      const element = document.createElementNS(namespace, tag);
+      Object.entries(attributes).forEach(([name, value]) => element.setAttribute(name, String(value)));
+      return element;
+    };
+    const graph = buildRoomGraph(this.getProjectData(), this.currentSceneId);
+    const { positions, width, height, nodeWidth, nodeHeight } = layoutRoomGraph(graph.rooms, this.graphPositions);
+    this.graphLayoutSize = { width, height };
+    svg.replaceChildren();
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    svg.setAttribute('width', String(width));
+    svg.setAttribute('height', String(height));
+
+    const defs = createSvgElement('defs');
+    [['door', '#52d6bd'], ['transition', '#e8ad56']].forEach(([type, color]) => {
+      const marker = createSvgElement('marker', {
+        id: `world-graph-arrow-${type}`,
+        viewBox: '0 0 10 10',
+        refX: '8',
+        refY: '5',
+        markerWidth: '7',
+        markerHeight: '7',
+        orient: 'auto-start-reverse'
+      });
+      marker.append(createSvgElement('path', { d: 'M 0 0 L 10 5 L 0 10 z', fill: color }));
+      defs.append(marker);
+    });
+    svg.append(defs);
+
+    const parallelCounts = new Map();
+    graph.edges.forEach((edge) => {
+      const key = `${edge.source}\u0000${edge.target}`;
+      parallelCounts.set(key, (parallelCounts.get(key) || 0) + 1);
+    });
+    const parallelIndices = new Map();
+    const edgesGroup = createSvgElement('g', { class: 'world-graph-edges' });
+    graph.edges.forEach((edge, index) => {
+      const source = positions.get(edge.source);
+      const target = positions.get(edge.target);
+      if (!source || !target) return;
+      const pairKey = `${edge.source}\u0000${edge.target}`;
+      const parallelIndex = parallelIndices.get(pairKey) || 0;
+      parallelIndices.set(pairKey, parallelIndex + 1);
+      const offset = (parallelIndex - (parallelCounts.get(pairKey) - 1) / 2) * 22;
+      const sourceCenterX = source.x + nodeWidth / 2;
+      const targetCenterX = target.x + nodeWidth / 2;
+      const sourceCenterY = source.y + nodeHeight / 2;
+      const targetCenterY = target.y + nodeHeight / 2;
+      let start;
+      let end;
+      let controlOffset;
+      if (source.x !== target.x) {
+        const direction = targetCenterX > sourceCenterX ? 1 : -1;
+        start = { x: sourceCenterX + direction * nodeWidth / 2, y: sourceCenterY };
+        end = { x: targetCenterX - direction * nodeWidth / 2, y: targetCenterY };
+        controlOffset = Math.max(55, Math.abs(end.x - start.x) * 0.42);
+        const path = createSvgElement('path', {
+          d: `M ${start.x} ${start.y} C ${start.x + direction * controlOffset} ${start.y + offset}, ${end.x - direction * controlOffset} ${end.y + offset}, ${end.x} ${end.y}`,
+          class: `graph-edge graph-edge-${edge.type}`,
+          'marker-end': `url(#world-graph-arrow-${edge.type})`
+        });
+        edgesGroup.append(path);
+        const label = createSvgElement('text', {
+          x: (start.x + end.x) / 2,
+          y: (start.y + end.y) / 2 + offset - 9 - (index % 2) * 13,
+          class: 'graph-edge-label',
+          'text-anchor': 'middle'
+        });
+        label.textContent = edge.label;
+        edgesGroup.append(label);
+      } else {
+        const direction = targetCenterY > sourceCenterY ? 1 : -1;
+        start = { x: sourceCenterX, y: sourceCenterY + direction * nodeHeight / 2 };
+        end = { x: targetCenterX, y: targetCenterY - direction * nodeHeight / 2 };
+        const side = parallelIndex % 2 ? 1 : -1;
+        const bend = 70 + (index % 3) * 24;
+        const path = createSvgElement('path', {
+          d: `M ${start.x} ${start.y} C ${start.x + side * (bend + offset)} ${start.y + direction * 30}, ${end.x + side * (bend + offset)} ${end.y - direction * 30}, ${end.x} ${end.y}`,
+          class: `graph-edge graph-edge-${edge.type}`,
+          'marker-end': `url(#world-graph-arrow-${edge.type})`
+        });
+        edgesGroup.append(path);
+        const label = createSvgElement('text', {
+          x: sourceCenterX + side * (bend + offset + 6),
+          y: (start.y + end.y) / 2,
+          class: 'graph-edge-label',
+          'text-anchor': side > 0 ? 'start' : 'end'
+        });
+        label.textContent = edge.label;
+        edgesGroup.append(label);
+      }
+    });
+    svg.append(edgesGroup);
+
+    const roomsGroup = createSvgElement('g', { class: 'world-graph-rooms' });
+    graph.rooms.forEach((room) => {
+      const position = positions.get(room.id);
+      const group = createSvgElement('g', {
+        class: `graph-room${room.isCurrent ? ' current' : ''}${room.isStart ? ' start' : ''}`,
+        role: 'button',
+        tabindex: '0',
+        'aria-label': `Edit room ${room.name}${room.isStart ? ', world start' : ''}${room.isCurrent ? ', currently open' : ''}`
+      });
+      group.append(createSvgElement('rect', {
+        x: position.x,
+        y: position.y,
+        width: nodeWidth,
+        height: nodeHeight,
+        rx: '10',
+        class: 'graph-room-card'
+      }));
+      const title = createSvgElement('text', {
+        x: position.x + 14,
+        y: position.y + 26,
+        class: 'graph-room-title'
+      });
+      title.textContent = room.name;
+      group.append(title);
+      const badges = [
+        room.isStart ? 'WORLD START' : '',
+        room.isCurrent ? 'CURRENT ROOM' : ''
+      ].filter(Boolean).join(' · ');
+      const meta = createSvgElement('text', {
+        x: position.x + 14,
+        y: position.y + 48,
+        class: 'graph-room-meta'
+      });
+      meta.textContent = badges || room.id;
+      group.append(meta);
+      const entryLabel = room.entryPoints.map((entryPoint) => entryPoint.name || entryPoint.id).join(' · ');
+      const entries = createSvgElement('text', {
+        x: position.x + 14,
+        y: position.y + 72,
+        class: 'graph-room-entries'
+      });
+      entries.textContent = entryLabel || 'No entry points';
+      group.append(entries);
+      const id = createSvgElement('text', {
+        x: position.x + 14,
+        y: position.y + 98,
+        class: 'graph-room-id'
+      });
+      id.textContent = room.id;
+      group.append(id);
+      const openRoom = () => {
+        if (Date.now() < this.graphSuppressClickUntil) return;
+        this.switchScene(room.id);
+        this.showWorkspace('scene');
+      };
+      group.addEventListener('click', openRoom);
+      group.addEventListener('pointerdown', (event) => {
+        if (event.button !== 0) return;
+        const svgRect = svg.getBoundingClientRect();
+        if (!svgRect.width || !svgRect.height) return;
+        event.preventDefault();
+        event.stopPropagation();
+        svg.setPointerCapture?.(event.pointerId);
+        this.graphDrag = {
+          sceneId: room.id,
+          pointerId: event.pointerId,
+          startClientX: event.clientX,
+          startClientY: event.clientY,
+          startX: position.x,
+          startY: position.y,
+          scaleX: this.graphLayoutSize.width / svgRect.width,
+          scaleY: this.graphLayoutSize.height / svgRect.height,
+          moved: false
+        };
+      });
+      group.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          openRoom();
+        }
+      });
+      roomsGroup.append(group);
+    });
+    svg.append(roomsGroup);
+  }
+
+  handleGraphPointerMove(event) {
+    const drag = this.graphDrag;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const svg = document.getElementById('world-graph');
+    const rect = svg?.getBoundingClientRect();
+    if (!svg || !rect?.width || !rect.height) return;
+    const deltaX = (event.clientX - drag.startClientX) * drag.scaleX;
+    const deltaY = (event.clientY - drag.startClientY) * drag.scaleY;
+    if (!drag.moved && Math.hypot(deltaX, deltaY) < 5) return;
+    drag.moved = true;
+    this.graphPositions.set(drag.sceneId, {
+      x: Math.max(35, drag.startX + deltaX),
+      y: Math.max(35, drag.startY + deltaY)
+    });
+    this.graphSuppressClickUntil = Date.now() + 100;
+    this.renderWorldGraph();
+  }
+
+  finishGraphDrag(event) {
+    if (!this.graphDrag || (event && event.pointerId !== this.graphDrag.pointerId)) return;
+    if (this.graphDrag.moved) this.graphSuppressClickUntil = Date.now() + 100;
+    this.graphDrag = null;
   }
 
   handleHistoryShortcut(event) {
@@ -178,6 +567,7 @@ export default class Editor {
 
   loadLevelData(data, message = 'Level loaded.') {
     const project = normalizeProjectData(data);
+    this.graphPositions.clear();
     this.currentProject = project;
     this.currentSceneId = null;
     this.currentEntryPointId = null;
@@ -224,7 +614,6 @@ export default class Editor {
     this.resetHistory();
     this.renderCurrentLevel();
     this.renderPropertyInspector();
-    this.updateInspector();
     this.persistLevel();
   }
 
@@ -283,6 +672,7 @@ export default class Editor {
     level.player.y = tileSize;
     level.goal.x = Math.max(0, level.viewport.width - tileSize * 2);
     level.goal.y = Math.max(0, level.viewport.height - tileSize * 2);
+    level.entities = { enemies: [], pickups: [], doors: [] };
     const id = this.createSceneId(name);
     const scene = {
       id,
@@ -328,7 +718,6 @@ export default class Editor {
     if (!this.currentProject.scenes.some((scene) => scene.id === sceneId)) return;
     this.currentProject.startSceneId = sceneId;
     this.persistLevel();
-    this.updateInspector();
     this.showStatus(`Project start scene set to "${this.currentProject.scenes.find((scene) => scene.id === sceneId).name}".`);
   }
 
@@ -375,7 +764,6 @@ export default class Editor {
     this.currentLevel.player.y = entryPoint.y;
     this.updateEntryPointFields();
     this.renderCurrentLevel();
-    this.updateInspector();
     this.persistLevel();
   }
 
@@ -409,7 +797,6 @@ export default class Editor {
     this.currentEntryPointId = id;
     this.populateSceneSelector();
     this.persistLevel();
-    this.updateInspector();
     this.showStatus(`Added entry point "${baseName}".`);
   }
 
@@ -558,20 +945,7 @@ export default class Editor {
     scene.transitions = (scene.transitions || []).filter((transition) => transition.id !== transitionId);
     this.renderTransitionList();
     this.persistLevel();
-    this.updateInspector();
     this.showStatus('Removed scene transition.');
-  }
-
-  selectObjectFromControl(value) {
-    if (value === 'player' || value === 'goal') {
-      this.selectedObject = { type: value };
-    } else if (value.startsWith('wall:')) {
-      this.selectedObject = { type: 'wall', index: Number(value.slice(5)) };
-    } else {
-      this.selectedObject = null;
-    }
-    this.renderCurrentLevel();
-    this.renderPropertyInspector();
   }
 
   populateForm(data) {
@@ -720,15 +1094,33 @@ export default class Editor {
     };
     let selection = null;
     if (contains(player)) selection = { type: 'player' };
-    else if (contains(this.currentLevel.goal)) selection = { type: 'goal' };
     else {
+      const collections = [
+        ['doors', 'door'],
+        ['switches', 'switch'],
+        ['enemies', 'enemy'],
+        ['upgrades', 'upgrade'],
+        ['pickups', 'pickup']
+      ];
+      for (const [collection, type] of collections) {
+        const objects = this.currentLevel.entities?.[collection] || [];
+        for (let index = objects.length - 1; index >= 0; index -= 1) {
+          if (contains(objects[index])) {
+            selection = { type, index };
+            break;
+          }
+        }
+        if (selection) break;
+      }
+    }
+    if (!selection && contains(this.currentLevel.goal)) selection = { type: 'goal' };
+    if (!selection) {
       for (let index = this.currentLevel.obstacles.length - 1; index >= 0; index -= 1) {
         if (contains(this.currentLevel.obstacles[index])) {
           selection = { type: 'wall', index };
           break;
         }
       }
-    this.renderPropertyInspector();
     }
     this.selectedObject = selection;
     this.renderCurrentLevel();
@@ -740,15 +1132,31 @@ export default class Editor {
     if (event.button !== 0 || !this.currentLevel) return;
     if (this.editTool === 'select') {
       this.selectAtPointer(event);
+      const selected = this.getSelectedObject();
+      const point = this.pointFromPointer(event);
+      if (!selected || !point) return;
+      this.isPointerDown = true;
+      this.gestureKind = 'move';
+      this.gestureSnapshot = this.snapshot();
+      this.objectDrag = {
+        startX: point.x,
+        startY: point.y,
+        objectX: selected.x,
+        objectY: selected.y,
+        patrol: selected.patrol ? { ...selected.patrol } : null
+      };
+      this.canvas.setPointerCapture?.(event.pointerId);
       return;
     }
+    if (!['wall', 'erase', 'player', 'enemy', 'pickup', 'upgrade', 'switch', 'door'].includes(this.editTool)) return;
     const cell = this.cellFromPointer(event);
     if (!cell) return;
     this.isPointerDown = true;
+    this.gestureKind = 'paint';
     this.gestureSnapshot = this.snapshot();
     this.lastPaintedCell = null;
     this.canvas.setPointerCapture?.(event.pointerId);
-    if (this.editTool === 'player' || this.editTool === 'goal') {
+    if (['player', 'enemy', 'pickup', 'upgrade', 'switch', 'door'].includes(this.editTool)) {
       this.applyToolToCell(cell);
       this.finishGesture();
       return;
@@ -757,17 +1165,74 @@ export default class Editor {
   }
 
   continueGesture(event) {
-    if (!this.isPointerDown || !['wall', 'erase'].includes(this.editTool)) return;
+    if (!this.isPointerDown) return;
+    if (this.gestureKind === 'move') {
+      const point = this.pointFromPointer(event);
+      if (point) this.moveSelectedObject(point);
+      return;
+    }
+    if (!['wall', 'erase'].includes(this.editTool)) return;
     const cell = this.cellFromPointer(event);
     if (cell) this.applyToolToCell(cell);
   }
 
+  moveSelectedObject(point) {
+    const object = this.getSelectedObject();
+    if (!object || !this.objectDrag) return;
+    const type = this.selectedObject.type;
+    const tileSize = this.currentLevel.tiles.size;
+    const maxX = this.currentLevel.viewport.width - (type === 'player' ? object.size : object.width);
+    const maxY = this.currentLevel.viewport.height - (type === 'player' ? object.size : object.height);
+    const x = Math.max(0, Math.min(maxX, this.objectDrag.objectX + Math.round(
+      (point.x - this.objectDrag.startX) / tileSize
+    ) * tileSize));
+    const y = Math.max(0, Math.min(maxY, this.objectDrag.objectY + Math.round(
+      (point.y - this.objectDrag.startY) / tileSize
+    ) * tileSize));
+    const moved = {
+      x,
+      y,
+      width: type === 'player' ? object.size : object.width,
+      height: type === 'player' ? object.size : object.height
+    };
+    const player = this.currentLevel.player;
+    const goal = this.currentLevel.goal;
+    const playerRect = {
+      x: type === 'player' ? x : player.x,
+      y: type === 'player' ? y : player.y,
+      width: player.size,
+      height: player.size
+    };
+    const goalRect = type === 'goal' ? moved : goal;
+    const overlapsWall = (rectangle, excludedIndex = -1) => this.currentLevel.obstacles.some((otherWall, index) =>
+      index !== excludedIndex && rectanglesOverlap(rectangle, otherWall));
+    if ((type === 'wall' && (
+      overlapsWall(moved, this.selectedObject.index)
+      || rectanglesOverlap(moved, playerRect)
+      || rectanglesOverlap(moved, goal)
+    )) || (type === 'player' && overlapsWall(playerRect)) || (type === 'goal' && overlapsWall(goalRect))) {
+      return;
+    }
+    object.x = x;
+    object.y = y;
+    if (type === 'enemy' && this.objectDrag.patrol) {
+      const deltaX = x - this.objectDrag.objectX;
+      object.patrol = {
+        minX: Math.max(0, Math.min(x, this.objectDrag.patrol.minX + deltaX)),
+        maxX: Math.min(this.currentLevel.viewport.width,
+          Math.max(x + object.width, this.objectDrag.patrol.maxX + deltaX))
+      };
+    }
+    this.renderCurrentLevel();
+  }
+
   applyToolToCell({ x, y }) {
+    if (!['wall', 'erase', 'player', 'enemy', 'pickup', 'upgrade', 'switch', 'door'].includes(this.editTool)) return;
     const key = `${x},${y}`;
     if (key === this.lastPaintedCell) return;
     this.lastPaintedCell = key;
     const tileSize = this.currentLevel.tiles.size;
-    if (this.editTool === 'player' || this.editTool === 'goal') {
+    if (this.editTool === 'player') {
       const entity = this.currentLevel[this.editTool];
       entity.x = x * tileSize;
       entity.y = y * tileSize;
@@ -775,25 +1240,171 @@ export default class Editor {
       const walls = this.getWallCoordinates();
       walls.delete(key);
       this.currentLevel.obstacles = this.wallObjectsFromCells(walls, tileSize);
-    } else {
+    } else if (['enemy', 'pickup', 'upgrade', 'switch', 'door'].includes(this.editTool)) {
+      this.placeEntity(this.editTool, x, y);
+    } else if (this.editTool === 'wall' || this.editTool === 'erase') {
       this.selectedObject = null;
       const walls = this.getWallCoordinates();
       if (this.editTool === 'erase') walls.delete(key);
-      else walls.add(key);
+      else if (this.editTool === 'wall') walls.add(key);
       this.currentLevel.obstacles = this.wallObjectsFromCells(walls, tileSize);
     }
     this.renderCurrentLevel();
-    this.updateInspector();
+  }
+
+  placeEntity(type, cellX, cellY) {
+    const entities = this.currentLevel.entities;
+    const tileSize = this.currentLevel.tiles.size;
+    const x = cellX * tileSize;
+    const y = cellY * tileSize;
+    const base = {
+      x,
+      y,
+      width: tileSize,
+      height: tileSize
+    };
+    const definitions = {
+      enemy: {
+        collection: 'enemies',
+        color: '#ef5b5b',
+        health: 2,
+        damage: 1,
+        patrol: {
+          minX: Math.max(0, x - tileSize),
+          maxX: Math.min(this.currentLevel.viewport.width, x + tileSize * 2)
+        }
+      },
+      pickup: { collection: 'pickups', color: '#8fffd1', type: 'health', amount: 1 },
+      upgrade: { collection: 'upgrades', color: '#ff9d62', abilityId: 'missiles', name: 'Missiles' },
+      switch: { collection: 'switches', color: '#886dff', abilityId: 'missiles', name: 'Relay Switch' },
+      door: {
+        collection: 'doors',
+        color: '#d99b69',
+        width: tileSize,
+        height: Math.min(tileSize * 2, this.currentLevel.viewport.height),
+        health: 3
+      }
+    };
+    const definition = definitions[type];
+    if (!definition) return;
+
+    if (type === 'door') {
+      const destination = this.currentProject.scenes.find((scene) => scene.id !== this.currentSceneId)
+        || this.getCurrentScene();
+      const entryPoint = destination?.entryPoints[0];
+      if (!destination || !entryPoint) {
+        this.showStatus('Cannot place a door: choose a valid destination room and entry point first.');
+        return;
+      }
+      base.height = definition.height;
+      base.y = Math.min(y, this.currentLevel.viewport.height - base.height);
+      const door = {
+        ...base,
+        id: this.createEntityId(entities.doors, 'door'),
+        name: `Door ${entities.doors.length + 1}`,
+        color: definition.color,
+        health: definition.health,
+        targetSceneId: destination.id,
+        targetEntryPointId: entryPoint.id
+      };
+      entities.doors.push(door);
+      this.selectedObject = { type, index: entities.doors.length - 1 };
+      return;
+    }
+
+    if (type === 'switch') {
+      let doorIndex = entities.doors.findIndex((door) => !door.requiresSwitchId);
+      if (doorIndex < 0) {
+        const destination = this.currentProject.scenes.find((scene) => scene.id !== this.currentSceneId)
+          || this.getCurrentScene();
+        const entryPoint = destination?.entryPoints[0];
+        if (!destination || !entryPoint) {
+          this.showStatus('Cannot place a switch: no valid room entry point is available for its linked door.');
+          return;
+        }
+        const doorX = Math.max(0, this.currentLevel.viewport.width - tileSize);
+        const doorHeight = Math.min(tileSize * 2, this.currentLevel.viewport.height);
+        const doorY = Math.min(y, this.currentLevel.viewport.height - doorHeight);
+        entities.doors.push({
+          id: this.createEntityId(entities.doors, 'door'),
+          name: `Door ${entities.doors.length + 1}`,
+          x: doorX,
+          y: doorY,
+          width: tileSize,
+          height: doorHeight,
+          color: '#d99b69',
+          health: 3,
+          targetSceneId: destination.id,
+          targetEntryPointId: entryPoint.id
+        });
+        doorIndex = entities.doors.length - 1;
+      }
+      const door = entities.doors[doorIndex];
+      const item = {
+        ...base,
+        id: this.createEntityId(entities.switches, 'switch'),
+        color: '#886dff',
+        abilityId: 'missiles',
+        name: 'Relay Switch',
+        targetDoorId: door.id
+      };
+      door.requiresAbility = item.abilityId;
+      door.requiresSwitchId = item.id;
+      entities.switches.push(item);
+      this.selectedObject = { type, index: entities.switches.length - 1 };
+      return;
+    }
+
+    const collection = entities[definition.collection];
+    if (type === 'upgrade') {
+      base.width = Math.min(tileSize, 24);
+      base.height = Math.min(tileSize, 24);
+    } else if (type === 'pickup') {
+      base.width = Math.min(tileSize, 20);
+      base.height = Math.min(tileSize, 24);
+    }
+    const item = {
+      ...base,
+      id: this.createEntityId(collection, type),
+      ...Object.fromEntries(Object.entries(definition).filter(([key]) => key !== 'collection'))
+    };
+    if (type === 'upgrade') item.name = `${item.name} ${collection.length + 1}`;
+    collection.push(item);
+    this.selectedObject = { type, index: collection.length - 1 };
+  }
+
+  createEntityId(entities, prefix) {
+    let suffix = 1;
+    let id = `${prefix}-${suffix}`;
+    while (entities.some((entity) => entity.id === id)) {
+      suffix += 1;
+      id = `${prefix}-${suffix}`;
+    }
+    return id;
   }
 
   finishGesture() {
     if (!this.isPointerDown) return;
     this.isPointerDown = false;
     const before = this.gestureSnapshot;
+    const kind = this.gestureKind;
+    const selectedType = this.selectedObject?.type;
     this.gestureSnapshot = null;
+    this.gestureKind = null;
+    this.objectDrag = null;
     if (before && before !== this.snapshot()) {
       this.commitSnapshot(before);
-      this.finishEdit(`${this.editTool === 'erase' ? 'Erased' : 'Edited'} level.`);
+      const message = kind === 'move'
+        ? `Moved ${selectedType === 'pickup' ? 'health pickup' : selectedType}.`
+        : this.editTool === 'erase'
+        ? 'Erased level.'
+        : ['enemy', 'pickup', 'upgrade', 'switch', 'door'].includes(this.editTool)
+          ? `Placed ${this.editTool === 'pickup' ? 'health pickup' : this.editTool}.`
+          : this.editTool === 'player'
+            ? `Placed ${this.editTool}.`
+            : 'Edited level.';
+      this.finishEdit(message);
+      this.renderPropertyInspector();
     }
     this.lastPaintedCell = null;
   }
@@ -838,7 +1449,6 @@ export default class Editor {
     this.populateForm(this.currentLevel);
     this.renderCurrentLevel();
     this.renderPropertyInspector();
-    this.updateInspector();
   }
 
   updateHistoryButtons() {
@@ -850,7 +1460,6 @@ export default class Editor {
 
   finishEdit(message) {
     this.renderCurrentLevel();
-    this.updateInspector();
     this.persistLevel();
     this.showStatus(message);
   }
@@ -882,8 +1491,48 @@ export default class Editor {
       this.context.fillStyle = obstacle.color || palette.wall;
       this.context.fillRect(obstacle.x, obstacle.y, obstacle.width, obstacle.height);
     });
-    this.context.fillStyle = goal.color;
-    this.context.fillRect(goal.x, goal.y, goal.width, goal.height);
+    const drawEntity = (entity, color, label, detailColor = '#f5f7fa') => {
+      this.context.fillStyle = entity.color || color;
+      this.context.fillRect(entity.x, entity.y, entity.width, entity.height);
+      this.context.strokeStyle = detailColor;
+      this.context.lineWidth = 2;
+      this.context.strokeRect(entity.x + 2, entity.y + 2, Math.max(1, entity.width - 4), Math.max(1, entity.height - 4));
+      if (entity.width >= 18 && entity.height >= 18) {
+        this.context.fillStyle = detailColor;
+        this.context.font = 'bold 9px monospace';
+        this.context.textAlign = 'center';
+        this.context.textBaseline = 'middle';
+        this.context.fillText(label, entity.x + entity.width / 2, entity.y + entity.height / 2);
+        this.context.textAlign = 'start';
+        this.context.textBaseline = 'alphabetic';
+      }
+      this.context.lineWidth = 1;
+    };
+    drawEntity(goal, '#f59e0b', 'EXIT', '#fff0bd');
+    const entities = this.currentLevel.entities || {};
+    (entities.pickups || []).forEach((pickup) => {
+      drawEntity(pickup, '#27a978', '+', '#d2ffea');
+    });
+    (entities.upgrades || []).forEach((upgrade) => {
+      drawEntity(upgrade, '#e67e32', 'UP', '#fff0bd');
+    });
+    (entities.enemies || []).forEach((enemy) => {
+      drawEntity(enemy, '#ef5b5b', 'EN', '#ffe1dc');
+    });
+    (entities.switches || []).forEach((item) => {
+      drawEntity(item, '#7058d6', 'SW', '#e3dcff');
+    });
+    (entities.doors || []).forEach((door) => {
+      drawEntity(door, '#8a5b3e', door.requiresSwitchId ? 'LOCK' : 'DOOR', '#ffe2b7');
+    });
+    const activeScene = this.getCurrentScene();
+    (activeScene?.entryPoints || []).forEach((entryPoint) => {
+      this.context.fillStyle = entryPoint.id === this.currentEntryPointId ? '#78e8d0' : '#a9c5ff';
+      this.context.fillRect(entryPoint.x + 2, entryPoint.y - 7, 8, 8);
+      this.context.fillStyle = '#e6f4f8';
+      this.context.font = 'bold 9px monospace';
+      this.context.fillText(entryPoint.name || entryPoint.id, entryPoint.x + 13, entryPoint.y);
+    });
     this.context.fillStyle = player.color;
     this.context.fillRect(player.x, player.y, player.size, player.size);
 
@@ -906,40 +1555,30 @@ export default class Editor {
     if (this.selectedObject.type === 'player') return this.currentLevel.player;
     if (this.selectedObject.type === 'goal') return this.currentLevel.goal;
     if (this.selectedObject.type === 'wall') return this.currentLevel.obstacles[this.selectedObject.index] || null;
+    const collectionByType = {
+      enemy: 'enemies',
+      pickup: 'pickups',
+      upgrade: 'upgrades',
+      switch: 'switches',
+      door: 'doors'
+    };
+    const collection = collectionByType[this.selectedObject.type];
+    if (collection) return this.currentLevel.entities?.[collection]?.[this.selectedObject.index] || null;
     return null;
   }
 
   renderPropertyInspector() {
     const form = document.getElementById('property-form');
     const heading = document.getElementById('selected-object-name');
-    const selector = document.getElementById('object-selector');
     if (!form || !heading) return;
     const selected = this.getSelectedObject();
     const type = selected ? this.selectedObject.type : null;
-    if (selector) {
-      selector.replaceChildren();
-      const emptyOption = document.createElement('option');
-      emptyOption.value = '';
-      emptyOption.textContent = 'No object selected';
-      selector.append(emptyOption);
-      [['player', 'Player'], ['goal', 'Goal']].forEach(([value, label]) => {
-        const option = document.createElement('option');
-        option.value = value;
-        option.textContent = label;
-        selector.append(option);
-      });
-      this.currentLevel.obstacles.forEach((wall, index) => {
-        const option = document.createElement('option');
-        option.value = `wall:${index}`;
-        option.textContent = `Wall ${index + 1} (${wall.x}, ${wall.y})`;
-        selector.append(option);
-      });
-      selector.value = this.selectedObject?.type === 'wall'
-        ? `wall:${this.selectedObject.index}`
-        : this.selectedObject?.type || '';
-    }
-    heading.textContent = type ? `Selected ${type}` : 'No object selected';
+    const objectNames = { pickup: 'health pickup' };
+    heading.textContent = type ? `Selected ${objectNames[type] || type}` : 'No object selected';
     form.hidden = !selected;
+    document.querySelectorAll('[data-entity-group]').forEach((group) => {
+      group.hidden = group.dataset.entityGroup !== type;
+    });
     if (!selected) return;
 
     const visibleGroups = new Set(['position', 'color']);
@@ -963,6 +1602,56 @@ export default class Editor {
       document.getElementById('property-width').value = selected.width;
       document.getElementById('property-height').value = selected.height;
     }
+
+    if (type === 'enemy') {
+      document.getElementById('entity-health').value = selected.health;
+      document.getElementById('entity-damage').value = selected.damage;
+    } else if (type === 'pickup') {
+      document.getElementById('entity-amount').value = selected.amount;
+    } else if (type === 'upgrade') {
+      document.getElementById('entity-name').value = selected.name;
+      document.getElementById('entity-ability-id').value = selected.abilityId;
+    } else if (type === 'switch') {
+      document.getElementById('switch-name').value = selected.name;
+      document.getElementById('switch-ability-id').value = selected.abilityId;
+      this.populateSelect(
+        document.getElementById('entity-target-door'),
+        (this.currentLevel.entities.doors || [])
+          .filter((door) => !door.requiresSwitchId || door.requiresSwitchId === selected.id)
+          .map((door) => [door.id, door.name || door.id]),
+        selected.targetDoorId
+      );
+    } else if (type === 'door') {
+      document.getElementById('door-name').value = selected.name || selected.id;
+      document.getElementById('door-health').value = selected.health;
+      this.populateSelect(
+        document.getElementById('door-target-scene'),
+        this.currentProject.scenes.map((scene) => [scene.id, scene.name]),
+        selected.targetSceneId
+      );
+      this.populateDoorEntrySelector(selected.targetSceneId, selected.targetEntryPointId);
+      heading.textContent = `Selected door: ${selected.name || selected.id}`;
+    }
+    const defaultColors = {
+      wall: this.currentLevel.palette.wall,
+      player: '#2563eb',
+      goal: '#f59e0b',
+      enemy: '#ef5b5b',
+      pickup: '#8fffd1',
+      upgrade: '#ff9d62',
+      switch: '#886dff',
+      door: '#d99b69'
+    };
+    if (!selected.color) document.getElementById('property-color').value = defaultColors[type] || '#ffffff';
+  }
+
+  populateDoorEntrySelector(sceneId, selectedEntryPointId) {
+    const scene = this.currentProject?.scenes.find((candidate) => candidate.id === sceneId);
+    this.populateSelect(
+      document.getElementById('door-target-entry'),
+      scene?.entryPoints.map((entryPoint) => [entryPoint.id, entryPoint.name || entryPoint.id]) || [],
+      selectedEntryPointId
+    );
   }
 
   applySelectedProperties(event) {
@@ -980,21 +1669,40 @@ export default class Editor {
       values.width = document.getElementById('property-width').value;
       values.height = document.getElementById('property-height').value;
     }
+    const selectedType = this.selectedObject?.type;
+    if (selectedType === 'enemy') {
+      values.health = document.getElementById('entity-health').value;
+      values.damage = document.getElementById('entity-damage').value;
+    } else if (selectedType === 'pickup') {
+      values.amount = document.getElementById('entity-amount').value;
+    } else if (selectedType === 'upgrade') {
+      values.name = document.getElementById('entity-name').value;
+      values.abilityId = document.getElementById('entity-ability-id').value;
+    } else if (selectedType === 'switch') {
+      values.name = document.getElementById('switch-name').value;
+      values.abilityId = document.getElementById('switch-ability-id').value;
+      values.targetDoorId = document.getElementById('entity-target-door').value;
+    } else if (selectedType === 'door') {
+      values.name = document.getElementById('door-name').value;
+      values.health = document.getElementById('door-health').value;
+      values.targetSceneId = document.getElementById('door-target-scene').value;
+      values.targetEntryPointId = document.getElementById('door-target-entry').value;
+    }
     try {
-      this.currentLevel = applyObjectProperties(this.currentLevel, this.selectedObject, values);
+      const updatedLevel = applyObjectProperties(this.currentLevel, this.selectedObject, values);
+      const updatedProject = JSON.parse(JSON.stringify(this.currentProject));
+      updatedProject.scenes.find((scene) => scene.id === this.currentSceneId).level = updatedLevel;
+      const projectErrors = validateProjectData(updatedProject);
+      if (projectErrors.length) throw new Error(projectErrors.join(' '));
+      this.currentLevel = updatedLevel;
+      this.currentProject = updatedProject;
       this.commitSnapshot(before);
       this.finishEdit(`Updated ${this.selectedObject.type} properties.`);
       this.renderPropertyInspector();
+      this.renderWorldGraph();
     } catch (error) {
       this.showStatus(`Properties not applied: ${error.message}`);
     }
-  }
-
-  updateInspector() {
-    if (!this.currentLevel || !this.jsonOutput) return;
-    const project = this.getProjectData();
-    this.jsonOutput.textContent = JSON.stringify(project, null, 2);
-    this.jsonOutput.dataset.levelName = project.name;
   }
 
   syncActiveSceneToProject() {
@@ -1019,6 +1727,11 @@ export default class Editor {
   getPlaytestProjectData() {
     const project = JSON.parse(JSON.stringify(this.getProjectData()));
     project.startSceneId = this.currentSceneId;
+    const scene = project.scenes.find((candidate) => candidate.id === this.currentSceneId);
+    const entryPointIndex = scene?.entryPoints.findIndex((entryPoint) => entryPoint.id === this.currentEntryPointId) ?? -1;
+    if (scene && entryPointIndex > 0) {
+      scene.entryPoints.unshift(scene.entryPoints.splice(entryPointIndex, 1)[0]);
+    }
     return project;
   }
 

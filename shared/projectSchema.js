@@ -183,6 +183,20 @@ export function validateProjectData(data) {
       }
     });
   });
+  data.scenes.forEach((scene, sceneIndex) => {
+    if (!isObject(scene) || !isObject(scene.level?.entities) || !Array.isArray(scene.level.entities.doors)) return;
+    scene.level.entities.doors.forEach((door, doorIndex) => {
+      if (!isObject(door) || typeof door.targetSceneId !== 'string') return;
+      const targetScene = data.scenes.find((candidate) => candidate?.id === door.targetSceneId);
+      if (!targetScene) {
+        errors.push(`scenes[${sceneIndex}].level.entities.doors[${doorIndex}] targets a scene that does not exist.`);
+        return;
+      }
+      if (!targetScene.entryPoints?.some((entryPoint) => entryPoint.id === door.targetEntryPointId)) {
+        errors.push(`scenes[${sceneIndex}].level.entities.doors[${doorIndex}] targets an entry point that does not exist.`);
+      }
+    });
+  });
   return errors;
 }
 
@@ -260,6 +274,9 @@ export function createRuntimeSaveData(projectData) {
     currentSceneId: startScene.id,
     entryPointId: startScene.entryPoints[0].id,
     playerPosition: { x: startScene.entryPoints[0].x, y: startScene.entryPoints[0].y },
+    health: startScene.level.player.maxHealth ?? 5,
+    maxHealth: startScene.level.player.maxHealth ?? 5,
+    abilities: {},
     sceneStates: {},
     worldFlags: {},
     sceneFlags: {}
@@ -291,6 +308,14 @@ export function normalizeRuntimeSaveData(saveData, projectData) {
   }
   if (!isObject(saveData.worldFlags) || !isObject(saveData.sceneFlags)) {
     throw new Error('Save flags must be objects.');
+  }
+  const maxHealth = Number(saveData.maxHealth ?? scene.level.player.maxHealth ?? 5);
+  const health = Number(saveData.health ?? maxHealth);
+  if (!Number.isFinite(maxHealth) || maxHealth <= 0 || !Number.isFinite(health) || health < 0 || health > maxHealth) {
+    throw new Error('Save health must be between zero and a positive maxHealth.');
+  }
+  if (saveData.abilities !== undefined && !isObject(saveData.abilities)) {
+    throw new Error('Save abilities must be an object.');
   }
   if (saveData.sceneStates !== undefined && !isObject(saveData.sceneStates)) {
     throw new Error('Save sceneStates must be an object.');
@@ -326,6 +351,9 @@ export function normalizeRuntimeSaveData(saveData, projectData) {
     currentSceneId: scene.id,
     entryPointId: saveData.entryPointId,
     playerPosition: { x: Number(playerPosition.x), y: Number(playerPosition.y) },
+    health,
+    maxHealth,
+    abilities: { ...(saveData.abilities || {}) },
     sceneStates,
     worldFlags: { ...saveData.worldFlags },
     sceneFlags: { ...saveData.sceneFlags }

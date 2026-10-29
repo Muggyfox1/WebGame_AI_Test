@@ -4,33 +4,36 @@
 
 - Versioned project/scene data with legacy-level migration, stable IDs, start-scene selection, and entry points.
 - Editor scene creation/duplication/rename/delete, start-scene selection, entry-point editing, goal-transition authoring, object inspection, validation, undo/redo, import/export, and playtest handoff.
-- Separate top-down and platformer controllers, with two sample scenes and automated movement/round-trip tests.
-- Runtime scene transitions and versioned save/restore for position, world flags, and per-scene state.
+- A purpose-built side-scrolling metroidvania runtime: gravity, collisions, buffered jump, facing, projectiles, patrol enemies, contact damage, knockback, invulnerability, health/death recovery, and health pickups.
+- Collectible missile launcher and Double Jump upgrades that unlock weapon and movement abilities.
+- Two connected sample rooms with validated breakable doors, persistent enemy/pickup/switch/door/ability state, health and position saves, and automated traversal/combat/puzzle tests.
+- A retained top-down controller and legacy overlap-trigger transitions for backward compatibility.
 
-## Completed: Author and Connect Scenes
+## Completed: Metroidvania Vertical Slice
 
-1. Create, duplicate, rename, and delete scenes; protect the final scene and require a replacement start scene before deleting the current start.
-2. Edit the project start scene and scene entry points with stable IDs and bounds/collision checks.
-3. Add validated overlap triggers with a built-in `changeScene` action targeting an existing scene and entry point.
-4. Save and restore runtime position, scene/entry point, world flags, and per-scene state independently from authored project data.
-5. Reset both controller modes consistently and cover scene travel, save round-trips, unknown destinations, and collision edges in tests.
+1. Reconfigure the default project as two side-scrolling rooms with original sample content.
+2. Implement and validate room enemies, health pickups, collectible combat upgrades, projectile-activated puzzle switches, and ability-gated doors.
+3. Keep killed enemies, collected pickups/upgrades, activated switches, opened doors, health, and room position in runtime saves.
+4. Support moving through an opened door into its configured room entry point.
+5. Keep existing editor scene workflows, selected-entry playtests, legacy levels, and overlap transitions working.
+6. Cover movement, damage, firing, enemy defeat, healing, upgrade progression, switch puzzles, door destruction, room travel, and save/restore in automated tests.
 
-## Next: Genre Vertical Slices
+## Next: Metroidvania Systems
 
-1. Build a small top-down overworld-to-dungeon loop using scene transitions, dialogue/interactions, a key/locked route, and one simple enemy encounter.
-2. Build a connected platformer route with a checkpoint, one traversal upgrade, one gated route, and backtracking.
-3. Add only the editor tools and runtime actions each slice needs; update [game-roadmap.md](game-roadmap.md) as feature boundaries are proven.
-4. Keep both slices in automated integration tests so shared changes do not break either movement model.
+1. Add checkpoints and respawn rules distinct from room entrances.
+2. Add a traversal ability and ability-gated doors with bidirectional backtracking.
+3. Add a room map and visited-room state.
+4. Expand the editor with validated placement and inspection for gameplay entities.
+5. Add bosses, upgrades, and a complete persistent progression loop only after the room/ability/save contracts are tested.
 
 ## Later
 
-- Expand entity types and editor inspection after stable scene IDs and transitions are in place.
-- Build top-down adventure and metroidvania vertical slices using the feature scope and acceptance criteria in [game-roadmap.md](game-roadmap.md).
-- Expand to full combat, enemies, switches, inventory, abilities, bosses, and asset authoring as the slices grow.
+- Evaluate additional controllers and top-down adventure features separately; metroidvania is the primary runtime direction.
+- Add tile layers, camera scrolling, asset workflows, animation/audio, accessibility, and content diagnostics as the playable world expands.
 
 ## Guardrails
 
 - Keep authored project data separate from mutable runtime save data.
-- Keep top-down and platformer controllers independent.
+- Keep the retained top-down controller independent from the metroidvania platformer runtime.
 - Validate imported project data and preserve legacy single-level JSON support.
 - Add tests for each scene, transition, and save behavior before expanding content systems.
