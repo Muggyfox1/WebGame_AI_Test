@@ -44,10 +44,12 @@ export default class Engine {
         this.upgrades = [];
         this.switches = [];
         this.doors = [];
+        this.checkpoints = [];
         this.projectiles = [];
         this.enemyProjectiles = [];
         this.elapsedTime = 0;
         this.hasWon = false;
+        this.mapVisible = false;
         this.statusMessage = 'Loading game data...';
     }
 
@@ -99,6 +101,9 @@ export default class Engine {
         this.currentEntryPointId = entryPoint.id;
         this.gameData = normalized;
         this.resetRuntimeState();
+        if (!this.runtimeSaveData.visitedScenes.includes(scene.id)) {
+            this.runtimeSaveData.visitedScenes.push(scene.id);
+        }
         if (this.controllerMode === 'platformer') {
             this.controller.facing = entryPoint.direction === 'left' ? 'left' : 'right';
         }
@@ -202,6 +207,34 @@ export default class Engine {
             : 'Use the arrow keys to reach the goal.';
     }
 
+    toggleMap() {
+        this.mapVisible = !this.mapVisible;
+        this.render();
+        return this.mapVisible;
+    }
+
+    getRoomMap() {
+        const visited = new Set(this.runtimeSaveData?.visitedScenes ?? []);
+        const rooms = this.projectData.scenes
+            .filter((scene) => visited.has(scene.id))
+            .map((scene) => ({
+                id: scene.id,
+                name: scene.name,
+                isCurrent: scene.id === this.currentSceneId
+            }));
+        const connections = [];
+        this.projectData.scenes.filter((scene) => visited.has(scene.id)).forEach((scene) => {
+            const targets = [
+                ...(scene.level.entities.doors || []).map((door) => door.targetSceneId),
+                ...(scene.transitions || []).map((transition) => transition.action.sceneId)
+            ];
+            targets.filter((sceneId) => visited.has(sceneId)).forEach((sceneId) => {
+                connections.push({ source: scene.id, target: sceneId });
+            });
+        });
+        return { rooms, connections };
+    }
+
     resetRuntimeState() {
         this.controller.reset();
         this.syncControllerAbilities();
@@ -216,6 +249,7 @@ export default class Engine {
         this.elapsedTime = 0;
         this.refreshSceneEntities();
         this.hasWon = false;
+        this.mapVisible = false;
         this.state = 'ready';
         this.statusMessage = this.getMovementInstructions();
         this.lastFrameTime = performance.now();
@@ -283,6 +317,7 @@ export default class Engine {
             this.update(deltaTime);
             if (this.isRunning) this._runLoop();
         });
+
     }
 
     updateEnemyProjectiles(seconds) {
@@ -435,6 +470,11 @@ export default class Engine {
             currentHealth: flags[entityFlag('door', this.currentSceneId, door.id)] ? 0 : door.health,
             open: Boolean(flags[entityFlag('door', this.currentSceneId, door.id)])
         }));
+        this.checkpoints = (entities.checkpoints || []).map((checkpoint) => ({
+            ...checkpoint,
+            active: this.runtimeSaveData?.checkpoint?.sceneId === this.currentSceneId
+                && this.runtimeSaveData.checkpoint.checkpointId === checkpoint.id
+        }));
     }
 
     updateMetroidvania(deltaTime) {
@@ -452,7 +492,29 @@ export default class Engine {
         this.updateEnemyProjectiles(seconds);
         this.collectPickups();
         this.collectUpgrades();
+        this.activateCheckpoints();
         this.checkEnemyContact();
+    }
+
+    activateCheckpoints() {
+        const player = {
+            x: this.playerPosition.x,
+            y: this.playerPosition.y,
+            width: this.gameData.player.size,
+            height: this.gameData.player.size
+        };
+        const checkpoint = this.checkpoints.find((item) => !item.active && overlaps(player, item));
+        if (!checkpoint) return false;
+        this.checkpoints.forEach((item) => { item.active = item === checkpoint; });
+        this.runtimeSaveData.checkpoint = {
+            sceneId: this.currentSceneId,
+            entryPointId: this.currentEntryPointId,
+            checkpointId: checkpoint.id,
+            playerPosition: { x: checkpoint.x, y: checkpoint.y }
+        };
+        this.runtimeSaveData.worldFlags[entityFlag('checkpoint', this.currentSceneId, checkpoint.id)] = true;
+        this.statusMessage = `Checkpoint reached: ${checkpoint.name || 'Checkpoint'}.`;
+        return true;
     }
 
     fireProjectile() {
@@ -591,7 +653,10 @@ export default class Engine {
                 const door = this.doors.find((candidate) => !candidate.open && overlaps(projectile, candidate));
                 if (door) {
                     if (door.requiresAbility && !this.runtimeSaveData.abilities[door.requiresAbility]) {
-                        const abilityName = door.requiresAbility === 'missiles' ? 'Missiles' : door.requiresAbility;
+                        const abilityName = {
+                            missiles: 'Missiles',
+                            doubleJump: 'Double Jump'
+                        }[door.requiresAbility] || door.requiresAbility;
                         this.statusMessage = `Bulkhead sealed. Find the ${abilityName} upgrade.`;
                         return false;
                     }
@@ -680,13 +745,18 @@ export default class Engine {
         this.controller.velocityY = -180;
         if (this.health === 0) {
             this.health = this.maxHealth;
-            const scene = this.projectData.scenes.find((item) => item.id === this.currentSceneId);
-            const checkpoint = this.runtimeSaveData.sceneStates[this.currentSceneId];
-            const entry = scene.entryPoints.find((item) => item.id === checkpoint?.entryPointId)
-                || scene.entryPoints[0];
-            this.playerPosition = { x: entry.x, y: entry.y };
+            const checkpoint = this.runtimeSaveData.checkpoint;
+            if (checkpoint.sceneId !== this.currentSceneId) {
+                this.loadScene(checkpoint.sceneId, checkpoint.entryPointId);
+            }
+            this.playerPosition = { ...checkpoint.playerPosition };
             this.controller.reset();
-            this.statusMessage = 'Downed. Returned to the room entrance.';
+            this.statusMessage = checkpoint.checkpointId
+                ? 'Downed. Returned to your checkpoint.'
+                : 'Downed. Returned to the room entrance.';
+            this.updateSaveLocation(this.projectData.scenes.find((scene) => scene.id === this.currentSceneId)
+                .entryPoints.find((entry) => entry.id === this.currentEntryPointId));
+            this.render();
         } else {
             this.statusMessage = `Ouch! ${this.health}/${this.maxHealth} HP. Find a heart pickup.`;
         }
@@ -909,6 +979,15 @@ export default class Engine {
             context.lineWidth = 1;
         });
 
+        this.checkpoints.forEach((checkpoint) => {
+            context.fillStyle = checkpoint.active ? '#8effcf' : '#6a7891';
+            context.fillRect(checkpoint.x + checkpoint.width / 2 - 3, checkpoint.y + 4, 6, checkpoint.height - 4);
+            context.fillStyle = checkpoint.active ? '#d7fff1' : '#a9b5c8';
+            context.fillRect(checkpoint.x + 2, checkpoint.y + 2, checkpoint.width - 4, 5);
+            context.font = '9px monospace';
+            context.fillText(checkpoint.active ? 'SAVED' : 'CHECKPOINT', checkpoint.x - 12, checkpoint.y - 5);
+        });
+
         this.projectiles.forEach((projectile) => {
             const missile = projectile.abilityId === 'missiles';
             const upward = projectile.velocityY < 0;
@@ -997,6 +1076,30 @@ export default class Engine {
         context.fillStyle = this.statusMessage.startsWith('Ouch') ? '#ffae9f' : '#a9c5c6';
         context.font = '11px monospace';
         context.fillText(this.statusMessage, 14, viewport.height - 9);
+
+        if (this.mapVisible) {
+            const { rooms, connections } = this.getRoomMap();
+            const panelWidth = Math.min(420, viewport.width - 40);
+            const panelHeight = Math.min(250, viewport.height - 100);
+            const panelX = (viewport.width - panelWidth) / 2;
+            const panelY = 62;
+            context.fillStyle = 'rgba(5, 12, 21, 0.94)';
+            context.fillRect(panelX, panelY, panelWidth, panelHeight);
+            context.strokeStyle = '#64cfb2';
+            context.strokeRect(panelX, panelY, panelWidth, panelHeight);
+            context.fillStyle = '#d7fff1';
+            context.font = 'bold 15px monospace';
+            context.fillText('EXPLORED ROOMS', panelX + 16, panelY + 25);
+            context.font = '12px monospace';
+            rooms.forEach((room, index) => {
+                context.fillStyle = room.isCurrent ? '#8effcf' : '#b4d7d4';
+                context.fillText(`${room.isCurrent ? '▶ ' : '  '}${room.name}`, panelX + 18, panelY + 52 + index * 19);
+            });
+            context.fillStyle = '#85a5ad';
+            context.font = '10px monospace';
+            context.fillText(`${connections.length} known room connection${connections.length === 1 ? '' : 's'} · press MAP to close`,
+                panelX + 16, panelY + panelHeight - 14);
+        }
 
         context.strokeStyle = palette.border;
         context.strokeRect(0.5, 0.5, viewport.width - 1, viewport.height - 1);

@@ -96,7 +96,11 @@ export function createSampleProjectData() {
         { id: 'grotto-relay', abilityId: 'missiles', name: 'Relay Switch', x: 516, y: 288, width: 24, height: 24, targetDoorId: 'grotto-bulkhead' }
       ],
       doors: [
-        { id: 'grotto-bulkhead', x: 584, y: 256, width: 32, height: 64, health: 3, requiresAbility: 'missiles', requiresSwitchId: 'grotto-relay', targetSceneId: 'foundry', targetEntryPointId: 'west' }
+        { id: 'grotto-bulkhead', x: 584, y: 256, width: 32, height: 64, health: 3, requiresAbility: 'missiles', requiresSwitchId: 'grotto-relay', targetSceneId: 'foundry', targetEntryPointId: 'west' },
+        { id: 'grotto-gym-door', name: 'Training Wing', x: 16, y: 256, width: 32, height: 64, health: 1, targetSceneId: 'gym-movement', targetEntryPointId: 'start' }
+      ],
+      checkpoints: [
+        { id: 'grotto-entrance-checkpoint', name: 'Grotto Entrance', x: 64, y: 288, width: 24, height: 24 }
       ]
     }
   };
@@ -133,9 +137,151 @@ export function createSampleProjectData() {
       switches: [],
       doors: [
         { id: 'foundry-bulkhead', x: 8, y: 256, width: 32, height: 64, health: 3, requiresAbility: 'missiles', targetSceneId: 'grotto', targetEntryPointId: 'east' }
+      ],
+      checkpoints: [
+        { id: 'foundry-entrance-checkpoint', name: 'Foundry Entrance', x: 64, y: 288, width: 24, height: 24 }
       ]
     }
   };
+
+  const gymRooms = [
+    {
+      id: 'gym-movement',
+      name: 'Gym: Coyote-Time Course',
+      description: 'Practice jump buffering, coyote time, and short-hop control.',
+      obstacles: [
+        { x: 0, y: 320, width: 176, height: 32 },
+        { x: 240, y: 320, width: 400, height: 32 },
+        { x: 144, y: 272, width: 80, height: 12 },
+        { x: 304, y: 248, width: 96, height: 12 },
+        { x: 448, y: 272, width: 96, height: 12 }
+      ],
+      checkpoints: [
+        { id: 'gym-movement-start', name: 'Movement Start', x: 64, y: 288, width: 24, height: 24 },
+        { id: 'gym-movement-midpoint', name: 'Movement Midpoint', x: 336, y: 224, width: 24, height: 24 }
+      ]
+    },
+    {
+      id: 'gym-double-jump',
+      name: 'Gym: Double-Jump Climb',
+      description: 'Collect Double Jump, then climb the staggered platforms.',
+      obstacles: [
+        { x: 0, y: 320, width: 640, height: 32 },
+        { x: 0, y: 0, width: 16, height: 256 },
+        { x: 624, y: 0, width: 16, height: 256 },
+        { x: 128, y: 272, width: 80, height: 12 },
+        { x: 256, y: 224, width: 80, height: 12 },
+        { x: 384, y: 176, width: 80, height: 12 },
+        { x: 496, y: 128, width: 80, height: 12 }
+      ],
+      upgrades: [
+        { id: 'gym-double-jump-upgrade', abilityId: 'doubleJump', name: 'Double Jump', x: 176, y: 248, width: 24, height: 24 }
+      ],
+      checkpoints: [
+        { id: 'gym-double-jump-start', name: 'Climb Start', x: 64, y: 288, width: 24, height: 24 },
+        { id: 'gym-double-jump-summit', name: 'Climb Summit', x: 520, y: 104, width: 24, height: 24 }
+      ]
+    },
+    {
+      id: 'gym-combat',
+      name: 'Gym: Combat Range',
+      description: 'Practice aiming, projectile timing, and enemy combat.',
+      obstacles: [
+        { x: 0, y: 320, width: 640, height: 32 },
+        { x: 0, y: 0, width: 16, height: 256 },
+        { x: 624, y: 0, width: 16, height: 256 },
+        { x: 192, y: 264, width: 96, height: 12 },
+        { x: 400, y: 232, width: 96, height: 12 }
+      ],
+      enemies: [
+        { id: 'gym-combat-crawler', x: 256, y: 288, width: 28, height: 32, health: 2, damage: 1, patrol: { minX: 208, maxX: 352 } },
+        { id: 'gym-combat-target', x: 464, y: 104, width: 28, height: 24, health: 3, damage: 1, behavior: 'shooter', attackRange: 160, attackCooldown: 1800, projectileSpeed: 180 }
+      ],
+      checkpoints: [
+        { id: 'gym-combat-start', name: 'Combat Start', x: 64, y: 288, width: 24, height: 24 }
+      ]
+    },
+    {
+      id: 'gym-checkpoint',
+      name: 'Gym: Checkpoint Gauntlet',
+      description: 'Activate a mid-room checkpoint before the hazard lane.',
+      obstacles: [
+        { x: 0, y: 320, width: 256, height: 32 },
+        { x: 320, y: 320, width: 320, height: 32 },
+        { x: 0, y: 0, width: 16, height: 256 },
+        { x: 624, y: 0, width: 16, height: 256 },
+        { x: 224, y: 272, width: 80, height: 12 },
+        { x: 384, y: 256, width: 96, height: 12 }
+      ],
+      enemies: [
+        { id: 'gym-checkpoint-guard', x: 432, y: 288, width: 28, height: 32, health: 4, damage: 2, patrol: { minX: 352, maxX: 560 } }
+      ],
+      checkpoints: [
+        { id: 'gym-gauntlet-start', name: 'Gauntlet Start', x: 64, y: 288, width: 24, height: 24 },
+        { id: 'gym-gauntlet-midpoint', name: 'Gauntlet Midpoint', x: 336, y: 288, width: 24, height: 24 }
+      ]
+    }
+  ];
+
+  gymRooms.forEach((room, index) => {
+    const previousRoom = gymRooms[index - 1];
+    const nextRoom = gymRooms[index + 1];
+    room.scene = {
+      id: room.id,
+      name: room.name,
+      level: {
+        schemaVersion: 1,
+        meta: { name: room.name, description: room.description, source: 'sample', author: 'Emberfall' },
+        viewport: { width: 640, height: 352 },
+        player: { x: 48, y: 288, size: 24, speed: 220, maxHealth: 5, color: '#75e6d0' },
+        goal: { x: 600, y: 32, width: 24, height: 24, color: '#f0a85e' },
+        obstacles: [
+          { x: 0, y: 0, width: 16, height: 256, color: '#263849' },
+          { x: 624, y: 0, width: 16, height: 256, color: '#263849' },
+          ...room.obstacles.map((obstacle) => ({ color: '#344a59', ...obstacle }))
+        ],
+        palette: { background: '#101b2a', border: '#385064', text: '#d9e8ed', wall: '#344a59' },
+        tiles: { size: 32, width: 20, height: 11 },
+        entities: {
+          enemies: room.enemies || [],
+          pickups: [],
+          upgrades: room.upgrades || [],
+          switches: [],
+          doors: [
+            ...(previousRoom ? [{
+              id: `${room.id}-west-door`,
+              name: 'Return',
+              x: 16, y: 256, width: 32, height: 64, health: 1,
+              targetSceneId: previousRoom.id,
+              targetEntryPointId: 'east'
+            }] : []),
+            ...(nextRoom ? [{
+              id: `${room.id}-east-door`,
+              name: 'Continue',
+              x: 592, y: 256, width: 32, height: 64, health: 1,
+              ...(room.id === 'gym-double-jump' ? { requiresAbility: 'doubleJump' } : {}),
+              targetSceneId: nextRoom.id,
+              targetEntryPointId: 'west'
+            }] : [{
+              id: `${room.id}-return-door`,
+              name: 'Return to Grotto',
+              x: 592, y: 256, width: 32, height: 64, health: 1,
+              targetSceneId: 'grotto',
+              targetEntryPointId: 'east'
+            }])
+          ],
+          checkpoints: room.checkpoints
+        }
+      },
+      controller: { type: 'platformer', gravity: 1400, jumpSpeed: 520, coyoteTime: 110, jumpCutMultiplier: 0.5 },
+      entryPoints: [
+        { id: 'start', name: 'West Entrance', x: 48, y: 288, direction: 'right' },
+        { id: 'west', name: 'West Entrance', x: 48, y: 288, direction: 'right' },
+        { id: 'east', name: 'East Entrance', x: 552, y: 288, direction: 'left' }
+      ],
+      transitions: []
+    };
+  });
 
   return {
     projectVersion: 1,
@@ -147,7 +293,7 @@ export function createSampleProjectData() {
         id: 'grotto',
         name: 'Moonlit Grotto',
         level: grottoLevel,
-        controller: { type: 'platformer', gravity: 1400, jumpSpeed: 520 },
+        controller: { type: 'platformer', gravity: 1400, jumpSpeed: 520, coyoteTime: 110, jumpCutMultiplier: 0.5 },
         entryPoints: [
           { id: 'start', name: 'Grotto entrance', x: 48, y: 288, direction: 'right' },
           { id: 'east', name: 'Eastern bulkhead', x: 552, y: 288, direction: 'left' }
@@ -158,13 +304,14 @@ export function createSampleProjectData() {
         id: 'foundry',
         name: 'Ashen Foundry',
         level: foundryLevel,
-        controller: { type: 'platformer', gravity: 1400, jumpSpeed: 520 },
+        controller: { type: 'platformer', gravity: 1400, jumpSpeed: 520, coyoteTime: 110, jumpCutMultiplier: 0.5 },
         entryPoints: [
           { id: 'start', name: 'Foundry entrance', x: 48, y: 288, direction: 'right' },
           { id: 'west', name: 'Western bulkhead', x: 48, y: 288, direction: 'right' }
         ],
         transitions: []
-      }
+      },
+      ...gymRooms.map((room) => room.scene)
     ]
   };
 }

@@ -156,6 +156,7 @@
                 <button id="load-sample" type="button">Load sample data</button>
                 <button id="pause-game" type="button">Pause</button>
                 <button id="restart-game" type="button">Restart</button>
+                <button id="toggle-map" type="button" aria-pressed="false">Map</button>
                 <button id="save-progress" type="button">Save Progress</button>
                 <button id="load-progress" type="button">Load Progress</button>
             </div>
@@ -185,6 +186,7 @@
         const sampleButton = document.getElementById('load-sample');
         const pauseButton = document.getElementById('pause-game');
         const restartButton = document.getElementById('restart-game');
+        const mapButton = document.getElementById('toggle-map');
         const saveButton = document.getElementById('save-progress');
         const loadProgressButton = document.getElementById('load-progress');
         const jsonTextButton = document.getElementById('load-json-text');
@@ -224,6 +226,12 @@
             engine.restart();
             pauseButton.textContent = 'Pause';
             showStatus('Level restarted.');
+        });
+
+        mapButton.addEventListener('click', () => {
+            const isVisible = engine.toggleMap();
+            mapButton.setAttribute('aria-pressed', String(isVisible));
+            showStatus(isVisible ? 'Map opened. Showing explored rooms.' : 'Map closed.');
         });
 
         saveButton.addEventListener('click', () => {

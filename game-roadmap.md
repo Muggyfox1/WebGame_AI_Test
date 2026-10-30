@@ -100,9 +100,12 @@ The current implementation includes stable project/scene IDs, entry points, per-
 
 - Implement platform movement, jumping, projectile combat, patrol enemies, health/damage, healing pickups, breakable doors, and validated travel between two connected rooms.
 - Persist opened doors, defeated enemies, collected pickups, health, room, and player position independently from authored data.
-- Next: add checkpoints, room map, traversal abilities, bidirectional ability gates, and larger encounter progression.
+- Add configurable coyote time and variable-height jumps; validate grace-window and jump-release behavior in controller tests.
+- Add checkpoint entities and respawn state, plus a visited-room map; test checkpoint activation/death/save-restore and map discovery/save-restore.
+- The sample now includes four connected gym rooms for movement, Double Jump, combat, and checkpoint practice; test room references, route access, and ability-gate enforcement.
+- Next: add air control, one-way platforms, camera scrolling, map reveal rules, additional traversal abilities, and larger encounter progression.
 
-**Exit criteria:** the playable foundation must stay covered by integration tests; the full phase remains open until abilities, backtracking, mapping, checkpoints, and a boss are implemented.
+**Exit criteria:** the playable foundation remains covered by integration tests; the full phase remains open until camera/map expansion, additional abilities, backtracking, and boss progression are implemented.
 
 ### Phase 5: Complete Content Workflows and Hardening
 
@@ -124,3 +127,5 @@ The current implementation includes stable project/scene IDs, entry points, per-
 ## Delivery Strategy
 
 Do not attempt to implement every listed mechanic in one release. Grow the metroidvania from its playable two-room foundation, and use concrete content needs to decide which systems belong in the engine and which stay game-specific. Keep legacy top-down behavior covered while prioritizing side-scrolling exploration and progression.
+
+See [`FEATURE_ROADMAP.md`](FEATURE_ROADMAP.md) for the prioritized backlog and a test target for every feature.

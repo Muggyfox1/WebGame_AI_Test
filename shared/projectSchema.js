@@ -46,11 +46,17 @@ function validateScene(scene, index) {
       errors.push(`${prefix}.controller.type must be topDown or platformer.`);
     }
     if ((controller.type ?? 'topDown') === 'platformer') {
-      [['gravity', controller.gravity ?? 1400], ['jumpSpeed', controller.jumpSpeed ?? 520]].forEach(([field, value]) => {
+      [['gravity', controller.gravity ?? 1400], ['jumpSpeed', controller.jumpSpeed ?? 520],
+        ['coyoteTime', controller.coyoteTime ?? 100]].forEach(([field, value]) => {
         if (!Number.isFinite(Number(value)) || Number(value) <= 0) {
           errors.push(`${prefix}.controller.${field} must be a positive number.`);
         }
       });
+      if (controller.jumpCutMultiplier !== undefined
+        && (!Number.isFinite(Number(controller.jumpCutMultiplier))
+          || Number(controller.jumpCutMultiplier) < 0 || Number(controller.jumpCutMultiplier) > 1)) {
+        errors.push(`${prefix}.controller.jumpCutMultiplier must be between zero and one.`);
+      }
     }
   }
   if (scene.entryPoints !== undefined && !Array.isArray(scene.entryPoints)) {
@@ -237,7 +243,9 @@ export function normalizeProjectData(data) {
           ...scene.controller,
           type: 'platformer',
           gravity: Number(scene.controller.gravity ?? 1400),
-          jumpSpeed: Number(scene.controller.jumpSpeed ?? 520)
+            jumpSpeed: Number(scene.controller.jumpSpeed ?? 520),
+            coyoteTime: Number(scene.controller.coyoteTime ?? 100),
+            jumpCutMultiplier: Number(scene.controller.jumpCutMultiplier ?? 0.5)
         }
         : { type: 'topDown' },
       transitions: (scene.transitions || []).map((transition) => ({
@@ -278,6 +286,13 @@ export function createRuntimeSaveData(projectData) {
     maxHealth: startScene.level.player.maxHealth ?? 5,
     abilities: {},
     sceneStates: {},
+    visitedScenes: [startScene.id],
+    checkpoint: {
+      sceneId: startScene.id,
+      entryPointId: startScene.entryPoints[0].id,
+      checkpointId: null,
+      playerPosition: { x: startScene.entryPoints[0].x, y: startScene.entryPoints[0].y }
+    },
     worldFlags: {},
     sceneFlags: {}
   };
@@ -320,6 +335,9 @@ export function normalizeRuntimeSaveData(saveData, projectData) {
   if (saveData.sceneStates !== undefined && !isObject(saveData.sceneStates)) {
     throw new Error('Save sceneStates must be an object.');
   }
+  if (saveData.visitedScenes !== undefined && !Array.isArray(saveData.visitedScenes)) {
+    throw new Error('Save visitedScenes must be an array.');
+  }
 
   const sceneStates = {};
   Object.entries(saveData.sceneStates || {}).forEach(([sceneId, state]) => {
@@ -345,6 +363,38 @@ export function normalizeRuntimeSaveData(saveData, projectData) {
     }
   });
 
+  const visitedScenes = [...new Set(saveData.visitedScenes ?? [scene.id])];
+  if (visitedScenes.some((sceneId) => !project.scenes.some((candidate) => candidate.id === sceneId))) {
+    throw new Error('Save visitedScenes contains a scene that does not exist.');
+  }
+  const checkpoint = saveData.checkpoint ?? {
+    sceneId: scene.id,
+    entryPointId: saveData.entryPointId,
+    checkpointId: null,
+    playerPosition
+  };
+  if (!isObject(checkpoint)) throw new Error('Save checkpoint must be an object.');
+  const checkpointScene = project.scenes.find((candidate) => candidate.id === checkpoint.sceneId);
+  if (!checkpointScene) throw new Error('Save checkpoint references a scene that does not exist.');
+  if (!checkpointScene.entryPoints.some((entryPoint) => entryPoint.id === checkpoint.entryPointId)) {
+    throw new Error('Save checkpoint references an entry point that does not exist.');
+  }
+  if (!isObject(checkpoint.playerPosition)
+    || !Number.isFinite(Number(checkpoint.playerPosition.x))
+    || !Number.isFinite(Number(checkpoint.playerPosition.y))) {
+    throw new Error('Save checkpoint playerPosition must contain finite x and y coordinates.');
+  }
+  const checkpointSize = checkpointScene.level.player.size;
+  if (Number(checkpoint.playerPosition.x) < 0 || Number(checkpoint.playerPosition.y) < 0
+    || Number(checkpoint.playerPosition.x) + checkpointSize > checkpointScene.level.viewport.width
+    || Number(checkpoint.playerPosition.y) + checkpointSize > checkpointScene.level.viewport.height) {
+    throw new Error('Save checkpoint playerPosition must be inside its scene.');
+  }
+  if (checkpoint.checkpointId !== null && checkpoint.checkpointId !== undefined
+    && !checkpointScene.level.entities.checkpoints.some((item) => item.id === checkpoint.checkpointId)) {
+    throw new Error('Save checkpoint references an unknown checkpoint.');
+  }
+
   return {
     saveVersion: SAVE_VERSION,
     projectId: project.id,
@@ -355,6 +405,16 @@ export function normalizeRuntimeSaveData(saveData, projectData) {
     maxHealth,
     abilities: { ...(saveData.abilities || {}) },
     sceneStates,
+    visitedScenes,
+    checkpoint: {
+      sceneId: checkpointScene.id,
+      entryPointId: checkpoint.entryPointId,
+      checkpointId: checkpoint.checkpointId ?? null,
+      playerPosition: {
+        x: Number(checkpoint.playerPosition.x),
+        y: Number(checkpoint.playerPosition.y)
+      }
+    },
     worldFlags: { ...saveData.worldFlags },
     sceneFlags: { ...saveData.sceneFlags }
   };

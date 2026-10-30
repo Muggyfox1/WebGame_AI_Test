@@ -113,7 +113,7 @@ test('world graph includes door and goal-transition room connections', () => {
 
   const graph = buildRoomGraph(project, 'grotto');
 
-  assert.equal(graph.rooms.length, 2);
+  assert.equal(graph.rooms.length, 6);
   assert.equal(graph.rooms.find((room) => room.id === 'grotto').isCurrent, true);
   assert.equal(graph.rooms.find((room) => room.id === 'grotto').isStart, true);
   assert.ok(graph.edges.some((edge) => edge.source === 'grotto'
@@ -429,20 +429,110 @@ test('engine loads a project start scene and switches by scene and entry point i
   engine.destroy();
 });
 
-test('sample project defines two connected metroidvania platformer rooms', () => {
+test('sample project includes connected adventure and platformer gym rooms', () => {
   const project = normalizeProjectData(getSampleProjectData());
-  assert.equal(project.scenes.length, 2);
+  assert.equal(project.scenes.length, 6);
   assert.equal(project.scenes[0].controller.type, 'platformer');
   assert.equal(project.scenes[1].controller.type, 'platformer');
   assert.ok(project.scenes[0].level.entities.enemies.length > 0);
   assert.ok(project.scenes[0].level.entities.pickups.length > 0);
   assert.ok(project.scenes[0].level.entities.doors.length > 0);
+  assert.deepEqual(project.scenes.slice(2).map((scene) => scene.id), [
+    'gym-movement', 'gym-double-jump', 'gym-combat', 'gym-checkpoint'
+  ]);
+  assert.ok(project.scenes.slice(2).every((scene) => scene.level.entities.checkpoints.length > 0));
+  assert.equal(project.scenes.find((scene) => scene.id === 'gym-double-jump')
+    .level.entities.doors.find((door) => door.id === 'gym-double-jump-east-door').requiresAbility, 'doubleJump');
 
   const engine = new Engine();
   engine.loadGameData(project);
   assert.equal(engine.controllerMode, 'platformer');
   engine.loadScene('foundry', 'west');
   assert.equal(engine.controllerMode, 'platformer');
+  engine.destroy();
+});
+
+test('checkpoint activation persists and death respawns at the active checkpoint', () => {
+  const project = getSampleProjectData();
+  const engine = new Engine();
+  engine.loadGameData(project);
+  engine.loadScene('gym-checkpoint', 'west');
+  engine.playerPosition = { x: 336, y: 288 };
+  assert.equal(engine.activateCheckpoints(), true);
+  assert.deepEqual(engine.runtimeSaveData.checkpoint, {
+    sceneId: 'gym-checkpoint',
+    entryPointId: 'west',
+    checkpointId: 'gym-gauntlet-midpoint',
+    playerPosition: { x: 336, y: 288 }
+  });
+
+  engine.loadScene('foundry', 'west');
+  engine.health = 1;
+  assert.equal(engine.takeDamage(), true);
+  assert.equal(engine.currentSceneId, 'gym-checkpoint');
+  assert.deepEqual(engine.playerPosition, { x: 336, y: 288 });
+  assert.equal(engine.health, engine.maxHealth);
+  assert.match(engine.statusMessage, /Returned to your checkpoint/);
+
+  const save = engine.createSaveData();
+  assert.ok(save.visitedScenes.includes('foundry'));
+  assert.ok(save.visitedScenes.includes('gym-checkpoint'));
+  const restored = new Engine();
+  restored.loadGameData(project);
+  restored.loadSaveData(save);
+  assert.equal(restored.runtimeSaveData.checkpoint.checkpointId, 'gym-gauntlet-midpoint');
+  assert.equal(restored.checkpoints.find((item) => item.id === 'gym-gauntlet-midpoint').active, true);
+  assert.ok(restored.getRoomMap().rooms.some((room) => room.id === 'foundry'));
+  engine.destroy();
+  restored.destroy();
+});
+
+test('room map reveals only visited rooms and tracks connections', () => {
+  const engine = new Engine();
+  engine.loadGameData(getSampleProjectData());
+  assert.deepEqual(engine.getRoomMap().rooms.map((room) => room.id), ['grotto']);
+  assert.equal(engine.toggleMap(), true);
+  assert.equal(engine.mapVisible, true);
+
+  engine.loadScene('gym-movement', 'start');
+  const map = engine.getRoomMap();
+  assert.deepEqual(map.rooms.map((room) => room.id), ['grotto', 'gym-movement']);
+  assert.ok(map.rooms.find((room) => room.id === 'gym-movement').isCurrent);
+  assert.ok(map.connections.some((edge) => edge.source === 'grotto' && edge.target === 'gym-movement'));
+  const restored = new Engine();
+  restored.loadGameData(getSampleProjectData());
+  restored.loadSaveData(engine.createSaveData());
+  assert.ok(restored.getRoomMap().rooms.some((room) => room.id === 'gym-movement'));
+  engine.destroy();
+  restored.destroy();
+});
+
+test('gym rooms are reachable and the Double Jump course gate enforces its ability', () => {
+  const engine = new Engine();
+  engine.loadGameData(getSampleProjectData());
+  engine.controller.facing = 'left';
+  engine.fireProjectile();
+  engine.updateProjectiles(0.1);
+  assert.equal(engine.doors.find((door) => door.id === 'grotto-gym-door').open, true);
+  engine.playerPosition = { x: 20, y: 288 };
+  engine.movePlayer(0);
+  assert.equal(engine.currentSceneId, 'gym-movement');
+
+  engine.loadScene('gym-double-jump', 'west');
+  engine.controller.facing = 'right';
+  engine.playerPosition = { x: 540, y: 288 };
+  engine.fireProjectile();
+  engine.updateProjectiles(0.1);
+  assert.match(engine.statusMessage, /Double Jump upgrade/);
+  assert.equal(engine.doors.find((door) => door.id === 'gym-double-jump-east-door').open, false);
+
+  engine.playerPosition = { x: 176, y: 248 };
+  engine.collectUpgrades();
+  assert.equal(engine.runtimeSaveData.abilities.doubleJump, true);
+  engine.playerPosition = { x: 540, y: 288 };
+  engine.fireProjectile();
+  engine.updateProjectiles(0.1);
+  assert.equal(engine.doors.find((door) => door.id === 'gym-double-jump-east-door').open, true);
   engine.destroy();
 });
 
@@ -797,7 +887,7 @@ test('sample project round-trips through editor data and engine scene loading', 
   assert.equal(engine.currentSceneId, 'foundry');
   assert.equal(engine.controllerMode, 'platformer');
   assert.equal(engine.playerPosition.x, 64);
-  assert.equal(engine.projectData.scenes.length, 2);
+  assert.equal(engine.projectData.scenes.length, 6);
   engine.destroy();
 });
 
@@ -831,6 +921,52 @@ test('platformer controller falls onto platforms and can jump', () => {
   assert.ok(engine.playerPosition.y < floorY);
   assert.ok(engine.controller.velocityY < 0);
   engine.destroy();
+});
+
+test('platformer controller supports coyote-time jumps and variable jump height', () => {
+  const engine = new Engine();
+  engine.loadGameData(getSampleProjectData());
+  const controller = engine.controller;
+  controller.isGrounded = false;
+  controller.coyoteTimeRemaining = 80;
+  controller.queueJump();
+  controller.update(engine.playerPosition, engine.gameData.player, engine.gameData.viewport, 16,
+    () => false);
+  assert.ok(controller.velocityY < 0);
+  assert.equal(controller.coyoteTimeRemaining, 0);
+
+  controller.input.jump = true;
+  controller.velocityY = -300;
+  controller.handleKey({ key: ' ', target: null, preventDefault() {} }, false);
+  assert.equal(controller.velocityY, -150);
+
+  controller.velocityY = 0;
+  controller.coyoteTimeRemaining = 0;
+  controller.isGrounded = false;
+  controller.queueJump();
+  controller.update(engine.playerPosition, engine.gameData.player, engine.gameData.viewport, 16,
+    () => false);
+  assert.ok(Math.abs(controller.velocityY - 22.4) < 0.0001);
+  engine.destroy();
+});
+
+test('checkpoint and coyote-time data reject invalid references and settings', () => {
+  const project = getSampleProjectData();
+  const invalidCheckpoint = createRuntimeSaveData(project);
+  invalidCheckpoint.checkpoint.checkpointId = 'missing-checkpoint';
+  assert.throws(() => normalizeRuntimeSaveData(invalidCheckpoint, project), /unknown checkpoint/);
+  assert.throws(() => normalizeRuntimeSaveData({ ...invalidCheckpoint, checkpoint: 'bad' }, project), /must be an object/);
+
+  const legacySave = createRuntimeSaveData(project);
+  delete legacySave.checkpoint;
+  delete legacySave.visitedScenes;
+  const migratedSave = normalizeRuntimeSaveData(legacySave, project);
+  assert.equal(migratedSave.checkpoint.checkpointId, null);
+  assert.deepEqual(migratedSave.visitedScenes, ['grotto']);
+
+  const invalidCoyoteTime = getSampleProjectData();
+  invalidCoyoteTime.scenes[0].controller.coyoteTime = 0;
+  assert.throws(() => normalizeProjectData(invalidCoyoteTime), /coyoteTime must be a positive number/);
 });
 
 test('restarting a platformer resets vertical movement state', () => {

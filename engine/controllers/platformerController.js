@@ -13,6 +13,7 @@ export default class PlatformerController {
     this.velocityY = 0;
     this.isGrounded = false;
     this.jumpBuffer = 0;
+    this.coyoteTimeRemaining = 0;
     this.doubleJumpEnabled = false;
     this.jumpsUsed = 2;
     this.boundKeyDown = (event) => this.handleKey(event, true);
@@ -27,6 +28,8 @@ export default class PlatformerController {
     this.gravity = Number(config.gravity) || 1400;
     this.jumpSpeed = Number(config.jumpSpeed) || 520;
     this.terminalVelocity = Number(config.terminalVelocity) || 900;
+    this.coyoteTime = Number(config.coyoteTime) || 100;
+    this.jumpCutMultiplier = Number(config.jumpCutMultiplier ?? 0.5);
   }
 
   handleKey(event, isPressed) {
@@ -44,6 +47,9 @@ export default class PlatformerController {
     if (aimUpKey) this.input.aimUp = isPressed;
     if (jumpKey) {
       if (isPressed && !this.input.jump) this.queueJump();
+      if (!isPressed && this.input.jump && this.velocityY < 0) {
+        this.velocityY *= this.jumpCutMultiplier;
+      }
       this.input.jump = isPressed;
     }
     if (attackKey && isPressed) this.attackQueued = true;
@@ -69,13 +75,18 @@ export default class PlatformerController {
     if (!isColliding(nextX, position.y, player.size)) position.x = nextX;
 
     this.jumpBuffer = Math.max(0, this.jumpBuffer - elapsed);
+    this.coyoteTimeRemaining = this.isGrounded
+      ? this.coyoteTime
+      : Math.max(0, this.coyoteTimeRemaining - elapsed);
     if (this.jumpBuffer > 0
-      && (this.isGrounded || (this.doubleJumpEnabled && this.jumpsUsed < 2))) {
+      && (this.isGrounded || this.coyoteTimeRemaining > 0
+        || (this.doubleJumpEnabled && this.jumpsUsed < 2))) {
       if (this.isGrounded) this.jumpsUsed = 0;
       this.velocityY = -this.jumpSpeed;
       this.isGrounded = false;
       this.jumpsUsed += 1;
       this.jumpBuffer = 0;
+      this.coyoteTimeRemaining = 0;
     }
 
     this.velocityY = Math.min(this.velocityY + this.gravity * seconds, this.terminalVelocity);
@@ -128,6 +139,7 @@ export default class PlatformerController {
     this.velocityY = 0;
     this.isGrounded = false;
     this.jumpBuffer = 0;
+    this.coyoteTimeRemaining = 0;
     this.jumpsUsed = 2;
   }
 

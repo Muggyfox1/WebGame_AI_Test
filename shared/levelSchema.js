@@ -150,7 +150,8 @@ export function validateLevelData(data) {
       ['pickups', ['amount']],
       ['upgrades', []],
       ['switches', []],
-      ['doors', ['health']]
+      ['doors', ['health']],
+      ['checkpoints', []]
     ].forEach(([collection, positiveFields]) => {
       if (entities[collection] !== undefined && !Array.isArray(entities[collection])) {
         errors.push(`entities.${collection} must be an array.`);
@@ -351,6 +352,13 @@ export function normalizeLevelData(data) {
         width: numberOr(door.width, 32),
         height: numberOr(door.height, 64),
         health: numberOr(door.health, 3)
+      })),
+      checkpoints: (data.entities?.checkpoints || []).map((checkpoint) => ({
+        ...checkpoint,
+        x: numberOr(checkpoint.x, 0),
+        y: numberOr(checkpoint.y, 0),
+        width: numberOr(checkpoint.width, 24),
+        height: numberOr(checkpoint.height, 24)
       }))
     },
     palette: {
