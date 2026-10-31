@@ -133,6 +133,42 @@
             font: 12px/1.6 monospace;
             text-align: right;
         }
+        .key-binding-panel {
+            margin: 0 0 14px;
+            padding: 12px 16px;
+            border: 1px solid #293e50;
+            border-radius: 10px;
+            background: #101b29;
+        }
+        .key-binding-panel summary {
+            color: #d7e9ec;
+            cursor: pointer;
+            font-weight: 600;
+        }
+        .key-binding-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+            gap: 8px 16px;
+            margin-top: 12px;
+        }
+        .key-binding-grid label {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            color: #b6cbd0;
+            font-size: 0.85rem;
+        }
+        .key-binding-grid input {
+            width: 92px;
+            padding: 6px 8px;
+            border: 1px solid #385064;
+            border-radius: 6px;
+            background: #0a1420;
+            color: #d7fff1;
+            font: 12px monospace;
+            text-align: center;
+        }
         @media (max-width: 760px) {
             .engine-header {
                 flex-direction: column;
@@ -157,12 +193,39 @@
                 <button id="pause-game" type="button">Pause</button>
                 <button id="restart-game" type="button">Restart</button>
                 <button id="toggle-map" type="button" aria-pressed="false">Map</button>
+                <button id="toggle-progression" type="button" aria-pressed="false">Progress</button>
                 <button id="save-progress" type="button">Save Progress</button>
                 <button id="load-progress" type="button">Load Progress</button>
             </div>
         </header>
 
         <p class="controls-help">MOVE ← / →  ·  JUMP SPACE  ·  AIM UP ↑  ·  FIRE X / J  ·  FIND ABILITIES TO UPGRADE</p>
+        <details class="key-binding-panel">
+            <summary>Keyboard controls</summary>
+            <div id="key-binding-grid" class="key-binding-grid"></div>
+        </details>
+        <details class="key-binding-panel">
+            <summary>Accessibility</summary>
+            <div class="key-binding-grid">
+                <label for="setting-reduced-motion">Reduced motion
+                    <input id="setting-reduced-motion" type="checkbox" />
+                </label>
+                <label for="setting-reduce-flashes">Reduce flashes
+                    <input id="setting-reduce-flashes" type="checkbox" />
+                </label>
+                <label for="setting-high-contrast">High contrast HUD
+                    <input id="setting-high-contrast" type="checkbox" />
+                </label>
+            </div>
+        </details>
+        <details class="key-binding-panel">
+            <summary>Gameplay settings</summary>
+            <div class="key-binding-grid">
+                <label for="setting-aim-assist">Aim assist
+                    <input id="setting-aim-assist" type="checkbox" />
+                </label>
+            </div>
+        </details>
         <div class="canvas-frame">
             <canvas id="game-canvas"></canvas>
         </div>
@@ -187,19 +250,93 @@
         const pauseButton = document.getElementById('pause-game');
         const restartButton = document.getElementById('restart-game');
         const mapButton = document.getElementById('toggle-map');
+        const progressionButton = document.getElementById('toggle-progression');
         const saveButton = document.getElementById('save-progress');
         const loadProgressButton = document.getElementById('load-progress');
         const jsonTextButton = document.getElementById('load-json-text');
         const jsonTextInput = document.getElementById('json-input');
+        const keyBindingGrid = document.getElementById('key-binding-grid');
+        const accessibilityOptions = {
+            reducedMotion: document.getElementById('setting-reduced-motion'),
+            reduceFlashes: document.getElementById('setting-reduce-flashes'),
+            highContrast: document.getElementById('setting-high-contrast')
+        };
+        const aimAssistOption = document.getElementById('setting-aim-assist');
         const engine = new Engine(canvas);
 
         function showStatus(message) {
             status.textContent = message;
         }
 
+        function renderKeyBindings() {
+            keyBindingGrid.replaceChildren();
+            Object.entries(engine.controller.bindings).forEach(([action, key]) => {
+                const label = document.createElement('label');
+                label.textContent = action.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`);
+                const input = document.createElement('input');
+                input.type = 'text';
+                input.readOnly = true;
+                input.value = key;
+                input.setAttribute('aria-label', `${action} key binding`);
+                input.title = 'Focus and press a key to rebind';
+                input.addEventListener('focus', () => {
+                    input.dataset.capturing = 'true';
+                    input.value = 'Press a key';
+                });
+                input.addEventListener('blur', () => {
+                    if (input.dataset.capturing) input.value = engine.controller.bindings[action];
+                    delete input.dataset.capturing;
+                });
+                input.addEventListener('keydown', (event) => {
+                    if (!input.dataset.capturing) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (['Escape', 'Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) {
+                        input.blur();
+                        return;
+                    }
+                    const result = engine.rebindControl(action, event.key);
+                    if (result.ok) {
+                        renderKeyBindings();
+                        showStatus(`${action} bound to ${engine.controller.bindings[action]}. Save progress to keep this mapping.`);
+                    } else {
+                        input.blur();
+                        showStatus(`Could not rebind ${action}: ${result.error}`);
+                    }
+                });
+                label.append(input);
+                keyBindingGrid.append(label);
+            });
+        }
+
+        function syncAccessibilityOptions() {
+            Object.entries(accessibilityOptions).forEach(([option, input]) => {
+                input.checked = Boolean(engine.runtimeSaveData?.settings?.accessibility?.[option]);
+            });
+        }
+
+        function syncAimAssistOption() {
+            aimAssistOption.checked = Boolean(engine.runtimeSaveData?.settings?.aimAssist?.enabled);
+        }
+
+        aimAssistOption.addEventListener('change', () => {
+            engine.setAimAssist(aimAssistOption.checked);
+            showStatus(`Aim assist ${aimAssistOption.checked ? 'enabled' : 'disabled'}. Save progress to keep this setting.`);
+        });
+
+        Object.entries(accessibilityOptions).forEach(([option, input]) => {
+            input.addEventListener('change', () => {
+                engine.setAccessibilityOption(option, input.checked);
+                showStatus(`${option.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)} updated. Save progress to keep this setting.`);
+            });
+        });
+
         function loadScene(data, label) {
             try {
                 engine.loadGameData(data);
+                renderKeyBindings();
+                syncAccessibilityOptions();
+                syncAimAssistOption();
                 engine.start();
                 pauseButton.textContent = 'Pause';
                 showStatus(label);
@@ -211,15 +348,26 @@
         }
 
         pauseButton.addEventListener('click', () => {
-            if (engine.state === 'running') {
-                engine.pause();
+            const state = engine.togglePause();
+            if (state === 'paused') {
                 pauseButton.textContent = 'Resume';
                 showStatus('Game paused.');
-            } else if (engine.state === 'paused') {
-                engine.start();
+            } else if (state === 'running') {
                 pauseButton.textContent = 'Pause';
                 showStatus('Game resumed.');
             }
+        });
+
+        window.addEventListener('keydown', (event) => {
+            const target = event.target;
+            const textInputTypes = ['text', 'search', 'email', 'url', 'tel', 'password', 'number'];
+            const isEditable = target instanceof HTMLElement
+                && (target.isContentEditable
+                    || ['TEXTAREA', 'SELECT'].includes(target.tagName)
+                    || (target.tagName === 'INPUT' && textInputTypes.includes(target.type)));
+            if (event.key !== 'Escape' || event.defaultPrevented || isEditable) return;
+            event.preventDefault();
+            pauseButton.click();
         });
 
         restartButton.addEventListener('click', () => {
@@ -231,7 +379,15 @@
         mapButton.addEventListener('click', () => {
             const isVisible = engine.toggleMap();
             mapButton.setAttribute('aria-pressed', String(isVisible));
+            progressionButton.setAttribute('aria-pressed', 'false');
             showStatus(isVisible ? 'Map opened. Showing explored rooms.' : 'Map closed.');
+        });
+
+        progressionButton.addEventListener('click', () => {
+            const isVisible = engine.toggleProgression();
+            progressionButton.setAttribute('aria-pressed', String(isVisible));
+            mapButton.setAttribute('aria-pressed', 'false');
+            showStatus(isVisible ? 'Progression opened.' : 'Progression closed.');
         });
 
         saveButton.addEventListener('click', () => {
@@ -246,6 +402,9 @@
         loadProgressButton.addEventListener('click', () => {
             try {
                 const save = engine.loadFromStorage();
+                renderKeyBindings();
+                syncAccessibilityOptions();
+                syncAimAssistOption();
                 engine.start();
                 pauseButton.textContent = 'Pause';
                 showStatus(`Restored progress in "${save.currentSceneId}".`);

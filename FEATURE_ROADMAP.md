@@ -9,72 +9,77 @@ This roadmap grows the current browser-based, data-driven platformer into a smal
 3. **Player experience:** controls, UI, accessibility, audio, dialogue, and objectives.
 4. **Authoring and polish:** build the editor workflows and asset/diagnostic tooling needed to ship larger worlds.
 
-The current vertical slice has platformer movement, buffered jumps, coyote time, variable jump height, Double Jump, projectile combat, patrol/flying/shooter enemies, health, pickups, relay puzzles, breakable doors, persistent checkpoints and room travel, visited-room mapping, and six connected sample rooms. The four `Gym:` scenes provide movement, Double Jump, combat, and checkpoint exercises.
+The current vertical slice has platformer movement, buffered jumps, coyote time, variable jump height, Double Jump, Dash, Ledge Grab, grapple points, selectable pulse/missile weapons, health-capacity upgrades, patrol/flying/shooter enemies, phased bosses with telegraphed attacks, breakable doors and missile walls, relay puzzles, environmental zones and hazards that affect enemies, persistent checkpoints and room travel, visited-room mapping, and seven connected sample rooms. The five `Gym:` scenes provide movement, Double Jump, combat, checkpoint/Health Tank/boss, and ledge-climb exercises.
 
 ## Phase 1 — Movement and traversal
 
 - [x] **Coyote time.** Test: a buffered jump succeeds inside the configured grace window after leaving a ledge and fails after it expires.
 - [x] **Variable-height jump.** Test: releasing jump while rising reduces upward velocity; holding jump does not.
-- [ ] **Acceleration, deceleration, and air control.** Test: ground and air movement use their configured rates and never bypass collision.
-- [ ] **One-way platforms and drop-through.** Test: the player lands from above, passes upward through the platform, and drops through only on the configured input.
-- [ ] **Wall slide and wall jump.** Test: downward speed is capped while pressing into a wall; a valid wall jump applies the expected horizontal and vertical impulse.
-- [ ] **Dash / air dash.** Test: dash distance, cooldown, direction, and collision stopping are deterministic; a second dash is rejected until reset.
-- [ ] **Ledge grab and climb.** Test: only a valid ledge can be grabbed, and climb resolves to a non-overlapping standing position.
-- [ ] **Grapple points.** Test: grapple range/line-of-sight rules are enforced and releasing or hitting an obstruction ends the pull safely.
-- [ ] **Swimming and water.** Test: entering/leaving water changes movement parameters and does not change them after a scene transition.
-- [ ] **Moving platforms and elevators.** Test: platform motion is bounded and grounded players inherit its displacement without clipping.
-- [ ] **Slopes, conveyors, and bounce surfaces.** Test: each configured surface resolves collision and applies only its intended movement effect.
+- [x] **Acceleration, deceleration, and air control.** Test: ground and air movement use their configured rates and never bypass collision.
+- [x] **One-way platforms and drop-through.** Test: descending collision is blocked from above and ignored while ascending or dropping through.
+- [x] **Wall slide and wall jump.** Test: downward speed is capped while pressing into a wall; a valid wall jump applies the expected horizontal and vertical impulse.
+- [x] **Dash.** Test: dash is ability-gated, moves at configured speed, stops at collision, and respects cooldown.
+- [x] **Ledge grab and climb.** Test: ledge grab is ability-gated, rejects unreachable or obstructed landings, and climb resolves to a non-overlapping supported position; the Ledge Climb Gym grants the upgrade.
+- [x] **Grapple points.** Test: nearest-point range/line-of-sight rules are enforced and releasing or hitting an obstruction ends the pull safely.
+- [x] **Water and low-gravity zones.** Test: entering/leaving zones changes movement parameters and clears modifiers after scene changes.
+- [x] **Moving platforms and elevators.** Test: horizontal/vertical motion stays bounded, carries grounded players, and collides as solid geometry.
+- [x] **Conveyors and bounce surfaces.** Test: gym conveyors carry grounded players, bounce pads launch on landing, and invalid surface data is rejected.
+- [x] **Slopes.** Test: validated rising-left/right ramps resolve stable uphill and downhill grounded movement and collision; the Movement Gym contains a sample ramp.
 
 ## Phase 2 — World, checkpoints, camera, and mapping
 
 - [x] **Checkpoints and respawn.** Test: touching a checkpoint updates the save contract, death restores its room/position and health, and loading a save restores that checkpoint.
-- [x] **Visited-room map.** Test: only visited rooms are shown, the current room is marked, known connections are represented, and visit history survives save/restore.
-- [ ] **Checkpoint/save stations.** Test: station interaction saves the correct player/world state and optional healing never exceeds max health.
-- [ ] **Ability gates and bidirectional backtracking.** Test: an ability-gated exit rejects entry without the ability and both directions work after unlock without duplicating room state.
-- [ ] **Larger rooms and scrolling camera.** Test: camera follows within room bounds, player coordinates remain world-space, and viewport edges do not expose out-of-room content.
-- [ ] **Camera locks and room transitions.** Test: a locked camera remains fixed through an encounter and transitions neither duplicate animation loops nor skip the destination spawn.
-- [ ] **Map reveal, markers, and unexplored rooms.** Test: discovery rules reveal only permitted nodes; markers and unexplored indicators round-trip through saves.
-- [ ] **Hidden rooms and breakable walls.** Test: hidden exits remain undiscoverable until their trigger occurs, then persist consistently on revisits.
-- [ ] **Environmental hazards.** Test: each hazard applies configured damage/cooldown and cannot damage through invulnerability or across unrelated rooms.
-- [ ] **Water, heat, darkness, and low-gravity zones.** Test: zone entry/exit applies and clears its modifiers, including when the player dies or changes scenes inside a zone.
+- [x] **Visited-room map.** Test: adjacent rooms appear as unexplored until visited, markers round-trip, and visit history survives save/restore.
+- [x] **Checkpoint/save stations.** Test: checkpoint/station activation updates respawn state; station healing and persistence are covered.
+- [x] **Ability gates and backtracking.** Test: ability/flag gates reject missing requirements and unlocked paths persist across room travel.
+- [x] **Larger rooms and scrolling camera.** Test: camera follows within room bounds and clamps view dimensions while player coordinates remain world-space.
+- [x] **Camera locks and room transitions.** Test: the combat-gym camera remains fixed inside its encounter zone, resumes following outside it, stays within camera bounds, and transitions retain one animation loop.
+- [x] **Map reveal, markers, and unexplored rooms.** Test: connected rooms are visible as unexplored, visited rooms accept markers, and markers round-trip through saves.
+- [x] **Hidden rooms and secret doors.** Test: hidden exits remain blocked and absent from the map until their reveal flag is set, then appear and transition normally.
+- [x] **Breakable walls.** Test: missile-gated wall durability, collision blocking/release, invalid health, and destruction persistence across save/restore are deterministic; the Combat Gym includes a Missile Wall.
+- [x] **Environmental hazards.** Test: spikes apply configured damage and respect the shared invulnerability window.
+- [x] **Water and low-gravity zones.** Test: zone entry/exit applies and clears movement modifiers, including after scene changes.
 
 ## Phase 3 — Abilities and progression
 
-- [ ] **Traversal upgrades.** Test: each ability has a stable ID, grants only its specified movement action, and persists across room changes and save/restore.
-- [ ] **Ability selection and weapon switching.** Test: selection changes the fired weapon, unavailable weapons cannot be selected, and selection survives restore.
-- [ ] **Melee, charge, and area attacks.** Test: hitboxes, charge thresholds, cooldowns, damage, and collision boundaries produce deterministic results.
-- [ ] **Health and energy capacity upgrades.** Test: capacity increases persist and current values follow the documented refill policy without exceeding the new maximum.
-- [ ] **Keys, lore, and world flags.** Test: unique collectibles cannot be collected twice and their flags unlock only the intended data-authored gates.
-- [ ] **Upgrade stations and tutorials.** Test: station eligibility and tutorial completion persist only after the player completes the required interaction.
-- [ ] **Optional exploration upgrades.** Test: optional upgrades can be missed, found, and collected without blocking the critical route.
-- [ ] **Progression screen.** Test: displayed abilities/milestones match normalized save data and remain correct after save migration.
-- [ ] **Death persistence rules.** Test: persistent and reset-on-death flags follow per-feature policy, including checkpoints, pickups, enemies, and opened doors.
+- [x] **Traversal upgrades.** Test: Double Jump and Dash remain ability-gated, grant only their movement action, and persist across room changes and save/restore.
+- [x] **Ability selection and weapon switching.** Test: weapon switching is gated by the Missile Launcher, selects the projectile type, and persists through save/restore.
+- [x] **Directional melee slash.** Test: melee respects range, facing, walls, input edge, and cooldown; the sample combat gym includes a melee dummy.
+- [x] **Charged shots.** Test: shots under 600 ms are rejected; a charged shot gets stronger projectile damage and a visible charge meter.
+- [x] **Charged area attacks.** Test: charged blasts damage only targets inside the radius and unobstructed by walls.
+- [x] **Health capacity upgrades.** Test: collecting a Health Tank increases maximum health, refills to the new cap, and persists through save/restore.
+- [x] **Keys and world flags.** Test: unique keys set persistent flags and unlock only the intended data-authored gates.
+- [x] **Upgrade stations and tutorials.** Test: stations grant abilities only through eligible interaction, and tutorial/world flags persist after completion; the Ledge Climb Gym teaches the control.
+- [x] **Optional exploration upgrades.** Test: the Checkpoint Gym Health Tank can be skipped while its exit remains available, then collected on a return visit.
+- [x] **Progression screen.** Test: displayed abilities/milestones, health, and visited-room totals match normalized save data; the overlay is mutually exclusive with the room map and remains correct when older saves lack settings.
+- [x] **Death persistence rules.** Test: only entities authored with `resetOnDeath` reset across enemies/drops, pickups, doors, switches, bosses, breakable walls, and active checkpoints; unspecified progress remains persistent.
 
 ## Phase 4 — Combat, enemies, bosses, and puzzles
 
-- [ ] **Reusable enemy states.** Test: idle, patrol, alert, pursue, attack, hurt, and defeated transitions occur only on valid state events.
-- [ ] **Enemy variants and drops.** Test: each behavior respects its movement bounds and drops each configured item at most once.
-- [ ] **Shielded enemies and weaknesses.** Test: invalid damage types are rejected; the declared weakness damages/stuns the enemy and produces clear state feedback.
-- [ ] **Projectile variants and status effects.** Test: charged/area projectiles resolve each target once; stun, burn, and slow expire at their configured times.
-- [ ] **Melee hitboxes and combat feedback.** Test: attack windows hit only overlapping targets and damage indicators/knockback report the applied damage.
-- [ ] **Hazard-combat interactions.** Test: enemies and players respond to the same hazard according to explicit team/immune rules.
-- [ ] **Boss phases and telegraphs.** Test: phase changes occur at configured thresholds, telegraphed attacks resolve after their warning, and boss defeat persists.
-- [ ] **Miniboss rewards and shortcuts.** Test: reward and shortcut state are granted once and survive leaving/re-entering the encounter room.
-- [ ] **Multi-target switches.** Test: activating a switch updates all and only its validated linked mechanisms.
-- [ ] **Timed switches and sequences.** Test: timer expiry resets the intended state; a valid sequence succeeds and invalid ordering cannot bypass it.
-- [ ] **Pressure plates and movable-object puzzles.** Test: plate state follows supported object/player weights and movement cannot push objects through solid geometry.
-- [ ] **Interactable terminals, signs, and doors.** Test: interaction range, facing/target selection, and unavailable interaction feedback are consistent.
-- [ ] **Puzzle hints.** Test: hints progress with puzzle state and never reveal later-stage information before configured conditions.
-- [ ] **Built-in event/action vocabulary.** Test: validated actions execute in order, invalid references reject project loading, and arbitrary code in data is never evaluated.
+- [x] **Reusable enemy states.** Test: idle/patrol, alert, pursue, attack, hurt, stunned, and defeated states transition through validated events; the Combat Gym includes an alert/pursuit hunter.
+- [x] **Enemy variants and drops.** Test: enemy behaviors respect movement bounds, authored health drops collect once, and defeated enemies/drops remain resolved on revisits.
+- [x] **Shielded enemies and weaknesses.** Test: shielded targets reject mismatched attacks with feedback and take damage from their declared ability weakness.
+- [x] **Stun status effect.** Test: charged shots stun enemies, stop their behavior during the effect, and allow it to resume after expiry.
+- [ ] **Projectile variants and remaining status effects.** Missile burn and charged-pulse slow are implemented and timed; additional projectile variants remain. Tests verify area resolution, status damage, movement scaling, and expiry.
+- [x] **Combat feedback.** Test: player/enemy indicators show applied damage, expire on schedule, and enemy knockback is bounded by walls and speed limits.
+- [x] **Hazard-combat interactions.** Test: enemies take hazard damage at the shared hurt interval, typed immunity is validated, and the Checkpoint Gym includes a spike-test crawler.
+- [x] **Boss phases and telegraphs.** Test: phase changes occur at configured thresholds, telegraphed attacks resolve after their warning, and boss defeat persists through save/restore; the Checkpoint Gym includes a Training Titan.
+- [x] **Miniboss rewards and shortcuts.** Test: validated boss reward flags open a matching shortcut once and survive room travel/save restore; the Checkpoint Gym Titan demonstrates the route.
+- [x] **Multi-target switches.** Test: a switch validates all linked door IDs, blocks each gated door until activation, then unlocks all linked doors; legacy single-door switches remain supported.
+- [x] **Timed switches and sequences.** Test: timed relays reset after expiry; sequences require contiguous ordered activation, reset on errors, and preserve partial progress through save/restore.
+- [x] **Pressure plates and movable-object puzzles.** Test: plates sum player/enemy/object weights, linked doors remain gated until activation, and pushable blocks stop at solid geometry; the Ledge Climb Gym has a weight-block course.
+- [ ] **Interactable terminals, signs, and doors.** Partial: terminals/signs use facing, configurable range, nearest-target selection, world-flag locks, and a safe ordered action vocabulary (`setWorldFlag`, `showMessage`); the Ledge Climb Gym has a course terminal. Test: actions persist deterministically and arbitrary code is rejected; remaining: door interaction actions.
+- [x] **Puzzle hints.** Interactables select the latest hint whose required world flags are all set; tests verify staged clues, hidden later stages, and invalid hint data rejection.
+- [ ] **Built-in event/action vocabulary.** Partial: interactables accept ordered flag/message actions only. Test: validated actions execute in order, invalid references reject project loading, and arbitrary code in data is never evaluated; remaining: broader game actions and reference validation.
 - [ ] **Puzzle persistence and reset rules.** Test: each authored mechanism follows its persistent/reset policy through death, room travel, and reload.
 
 ## Phase 5 — Player experience
 
-- [ ] **Remappable keyboard controls.** Test: rebinding changes actions, conflicting bindings are reported, and editable form fields do not trigger gameplay.
-- [ ] **Gamepad support.** Test: button/axis mappings produce the same actions as keyboard input, including disconnect and reconnect.
-- [ ] **Pause/settings menu.** Test: pause stops simulation and clears held input; resume restarts one loop and settings persist.
-- [ ] **Accessibility options.** Test: screen shake, flash intensity, difficulty, and contrast options change their systems without altering save integrity.
-- [ ] **Aim assist and projectile aiming.** Test: configured assist respects angle/range limits and never targets through walls.
+- [x] **Remappable keyboard controls.** Test: platformer/top-down rebinding changes actions, conflicts are reported without changing bindings, editable fields do not trigger gameplay, and mappings persist in saves.
+- [x] **Gamepad support.** Test: standard axes/D-pad and buttons produce movement, jump, fire, and grapple actions in both controllers; disconnect clears held input and reconnect resumes input.
+- [ ] **Pause/settings menu.** Partial: Pause button/Escape pause and resume with held input cleared; settings persist separately. Test: pause stops simulation and clears held input; resume restarts one loop and settings persist; remaining: dedicated pause/settings menu.
+- [ ] **Accessibility options.** Partial: reduced motion disables moving darkness lighting, reduced flashes prevents invulnerability blinking, and high contrast switches the HUD palette; settings validate and persist. Remaining: screen-shake controls and difficulty options. Test: all options change their systems without altering save integrity.
+- [x] **Aim assist and projectile aiming.** Test: saved assist settings configure angle/range, aim toward the nearest in-cone enemy/boss, and reject targets outside range/cone or behind obstacles/closed doors; disabled mode preserves straight shots.
 - [ ] **Health, weapon, ability, and map UI.** Test: UI values match runtime state after collection, damage, switching, pause, and restore.
 - [ ] **Objectives and discovery notifications.** Test: notifications fire once for their event and can be dismissed without changing progression flags.
 - [ ] **Dialogue and NPC conversations.** Test: dialogue choices invoke only validated actions and conversation progress saves/restores.
@@ -88,7 +93,7 @@ The current vertical slice has platformer movement, buffered jumps, coyote time,
 - [ ] **Collision layers and shapes.** Test: visual-only tiles do not collide, collision shapes resolve consistently, and invalid layer references fail validation.
 - [ ] **Asset catalog and import.** Test: valid assets resolve by stable ID; unsupported/missing assets produce diagnostics and a safe rendering fallback.
 - [ ] **Entity templates and instances.** Test: instances inherit defaults, permit validated overrides, and remain stable across template updates.
-- [ ] **Checkpoint, hazard, and interaction authoring.** Test: editor placement creates valid bounded entities and engine playtest activates the authored behavior.
+- [ ] **Checkpoint, hazard, and interaction authoring.** Partial: the editor places and edits checkpoints, spikes/laser/heat hazards, and sign/terminal interactables; switches and richer interaction actions remain. Test: editor placement creates valid bounded entities and engine playtest activates the authored behavior.
 - [ ] **Visual event/action editor.** Test: saved actions pass the shared validator and invalid nodes report actionable scene/entity locations.
 - [ ] **Scene graph and one-way links.** Test: graph edges reflect door/transition direction and graph edits preserve target IDs.
 - [ ] **Camera and collision previews.** Test: previews match runtime bounds and do not mutate authored project data.
@@ -102,7 +107,7 @@ The current vertical slice has platformer movement, buffered jumps, coyote time,
 - [ ] **Sprite animation and state authoring.** Test: animation states transition on configured events and missing frames fail safely.
 - [ ] **Parallax and foreground layers.** Test: configured scroll factors remain bounded and foreground ordering is deterministic.
 - [ ] **Transitions, particles, and environment effects.** Test: effects clean up after completion, respect reduced-motion settings, and do not affect collision.
-- [ ] **Save versioning and migration.** Test: every supported prior save migrates to the current schema; malformed/future saves return a clear error without partial state changes.
+- [x] **Save versioning and migration.** Unversioned legacy saves migrate to save schema v1; invalid and future versions fail explicitly, while existing normalization supplies defaults for optional legacy fields.
 - [ ] **Performance budgets.** Test: representative maximum rooms/entities complete update/render work within a documented budget.
 - [ ] **Keyboard, gamepad, and screen-size acceptance.** Test: deterministic browser acceptance covers supported input modes, narrow/wide viewports, and focus loss.
 - [ ] **Malformed project and missing-asset diagnostics.** Test: invalid data is rejected with a field path and the previously loaded project remains intact.

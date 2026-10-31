@@ -1,4 +1,9 @@
-const MOVEMENT_KEYS = new Set(['arrowup', 'arrowdown', 'arrowleft', 'arrowright']);
+import {
+  DEFAULT_KEY_BINDINGS,
+  normalizeKeyBindings,
+  normalizeKeyName
+} from '../../shared/keyBindings.js';
+import { getGamepadActions, readGamepadActions } from '../../shared/gamepadInput.js';
 
 function isEditableTarget(target) {
   return target instanceof HTMLElement
@@ -9,6 +14,9 @@ export default class KeyboardTopDownController {
   constructor(target = window) {
     this.target = target;
     this.input = { up: false, down: false, left: false, right: false };
+    this.gamepadActions = readGamepadActions([]);
+    this.facing = 'right';
+    this.bindings = { ...DEFAULT_KEY_BINDINGS };
     this.boundKeyDown = (event) => this.handleKey(event, true);
     this.boundKeyUp = (event) => this.handleKey(event, false);
     this.boundBlur = () => this.reset();
@@ -19,20 +27,30 @@ export default class KeyboardTopDownController {
 
   handleKey(event, isPressed) {
     if (isPressed && isEditableTarget(event.target)) return;
-    const key = event.key.toLowerCase();
-    const directionByKey = {
-      arrowup: 'up',
-      arrowdown: 'down',
-      arrowleft: 'left',
-      arrowright: 'right',
-    };
-    if (!MOVEMENT_KEYS.has(key)) return;
-    this.input[directionByKey[key]] = isPressed;
-    if (key.startsWith('arrow')) event.preventDefault();
+    const key = normalizeKeyName(event.key);
+    const direction = ['up', 'down', 'left', 'right']
+      .find((action) => this.bindings[action] === key);
+    if (!direction) return;
+    this.input[direction] = isPressed;
+    event.preventDefault();
+  }
+
+  setKeyBinding(action, key) {
+    try {
+      this.bindings = normalizeKeyBindings({ ...this.bindings, [action]: key });
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: error.message };
+    }
+  }
+
+  setKeyBindings(bindings) {
+    this.bindings = normalizeKeyBindings(bindings);
   }
 
   update(position, player, viewport, deltaTime, isColliding) {
     const direction = this.getDirection();
+    if (direction.x !== 0) this.facing = direction.x < 0 ? 'left' : 'right';
     const distance = player.speed * (deltaTime / 1000);
     const nextX = Math.min(Math.max(0, position.x + direction.x * distance), viewport.width - player.size);
     if (!isColliding(nextX, position.y, player.size)) position.x = nextX;
@@ -42,8 +60,11 @@ export default class KeyboardTopDownController {
   }
 
   getDirection() {
-    let x = Number(this.input.right) - Number(this.input.left);
-    let y = Number(this.input.down) - Number(this.input.up);
+    this.gamepadActions = getGamepadActions(this.target);
+    let x = Number(this.input.right || this.gamepadActions.right)
+      - Number(this.input.left || this.gamepadActions.left);
+    let y = Number(this.input.down || this.gamepadActions.down)
+      - Number(this.input.up || this.gamepadActions.up);
     const magnitude = Math.hypot(x, y);
     if (magnitude > 0) {
       x /= magnitude;
@@ -52,12 +73,17 @@ export default class KeyboardTopDownController {
     return { x, y };
   }
 
+  isActionDown(action) {
+    return Boolean(this.input[action] || this.gamepadActions?.[action]);
+  }
+
   reset() {
     this.clearInput();
   }
 
   clearInput() {
     this.input = { up: false, down: false, left: false, right: false };
+    this.gamepadActions = readGamepadActions([]);
   }
 
   destroy() {

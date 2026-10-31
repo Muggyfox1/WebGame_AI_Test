@@ -3,20 +3,29 @@
 ## Current foundation
 
 - Versioned project/scene data, stable IDs, legacy-level migration, and a retained top-down controller.
-- Platformer runtime with collision, buffered jumping, coyote time, variable jump height, combat, projectiles, and persistent ability progression.
+- Platformer runtime with collision, buffered jumping, coyote time, variable jump height, ledge grab/climb, combat, projectiles, and persistent ability progression.
+- Configurable ground/air acceleration, one-way/drop-through platforms, wall slide/jump, Dash and Grapple abilities, bounded moving platforms, environmental zones, hazards, and camera scrolling.
+- Interactable save stations, map markers/reveal rules, and persistent key/world-flag collectibles.
+- Interact-to-activate upgrade stations with ability eligibility and persistent tutorial flags; per-entity death-reset policies.
+- Weight-sensitive pressure plates and pushable blocks with collision-safe movement and linked door gates.
+- Facing/range-aware signs and terminals with safe flag/message actions, plus editor placement and property controls.
+- Persistent remappable keyboard controls and a save-backed progression overlay for abilities, milestones, health, and room discovery.
+- Standard gamepad axes, D-pad, and action buttons in both controller modes, with disconnect/reconnect handling.
+- Save-backed reduced-motion, reduced-flash, and high-contrast HUD preferences; broader difficulty and audio settings remain open.
+- Configurable, persisted aim assistance for visible targets within an authored runtime cone/range.
 - Checkpoint activation/respawn, save/restore of checkpoint and visited-room state, and a visited-room map overlay.
-- Six connected sample rooms: the Grotto/Foundry adventure plus Coyote-Time, Double-Jump, Combat, and Checkpoint gyms.
-- Automated coverage for checkpoints, room discovery, gym access/gates, movement timing, combat, puzzle state, and save restoration.
+- Seven connected sample rooms: the Grotto/Foundry adventure plus Coyote-Time, Double-Jump, Combat, Checkpoint, and Ledge Climb gyms.
+- Automated coverage for checkpoints, room discovery, gym access/gates, movement timing, combat, boss phases/telegraphs, puzzle state, and save restoration.
 - Full phased backlog and test targets in [`FEATURE_ROADMAP.md`](FEATURE_ROADMAP.md).
 
 ## Next implementation priorities
 
-1. **Room-scale platforming:** acceleration/air control, one-way platforms, and moving platforms. Test physics boundaries, collision, and deterministic movement.
-2. **World traversal:** camera scrolling/locks, map markers/reveal rules, and bidirectional ability-gate contracts. Test each through multi-room travel and save/restore.
-3. **Progression:** reusable movement upgrades, weapon selection, capacity upgrades, and explicit persistence/reset-on-death rules. Test availability and save migration.
-4. **Encounters:** reusable enemy states, drops, status effects, minibosses, and a phase-based boss. Test deterministic state transitions and persistent rewards.
-5. **Editor parity:** author checkpoints, hazards, interactions, and collision layers with validation and playtest coverage.
-6. **Player experience and polish:** remappable keyboard/gamepad input, accessibility/settings, UI/audio, asset diagnostics, and performance budgets.
+1. **Room-scale platforming:** tune slopes against varied sizes and uneven collision seams. Test physics boundaries, collision, and deterministic movement.
+2. **Progression rules:** typed milestone presentation and additional versioned save migrations. Test unlock states and save compatibility.
+3. **Encounters and puzzles:** world interaction sequences, puzzle hints, and event actions. Test deterministic transitions and persistence.
+4. **Editor parity:** author switches/sequences, event actions, and collision layers with validation and playtest coverage; checkpoints and hazards now have placement and property controls.
+5. **Player experience:** broader accessibility/settings, objectives, notifications, and dialogue.
+6. **Content pipeline and polish:** asset diagnostics, autosave/recovery, debug overlays, localization/audio, and performance budgets.
 
 ## Guardrails
 

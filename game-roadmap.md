@@ -101,9 +101,33 @@ The current implementation includes stable project/scene IDs, entry points, per-
 - Implement platform movement, jumping, projectile combat, patrol enemies, health/damage, healing pickups, breakable doors, and validated travel between two connected rooms.
 - Persist opened doors, defeated enemies, collected pickups, health, room, and player position independently from authored data.
 - Add configurable coyote time and variable-height jumps; validate grace-window and jump-release behavior in controller tests.
+- Add configurable ground/air acceleration, one-way/drop-through platforms, wall slide/jump, ability-gated Dash, bounded moving platforms, and contact hazards; test collision bounds and each movement/state rule.
+- Add grapple points with range/line-of-sight/release tests, camera scrolling, water/low-gravity zones, save stations, map markers, and persistent key gates.
+- Add selectable pulse/missile weapons with ability gating and save persistence; cover unavailable selection, projectile output, and restore behavior.
+- Add Health Tanks with a documented +2 maximum-health and full-refill policy, persisted through the runtime save; test invalid amounts and restore behavior.
+- Current metroidvania slice now includes the weapon/health upgrades alongside Double Jump, Dash, grapple traversal, room mapping, and the checkpoint gym; continue expanding the remaining traversal, combat, authoring, and accessibility systems.
+- Add close-range directional melee with a fixed swing window, cooldown, obstacle occlusion, and one hit per input press; the combat gym includes a melee dummy to test it.
+- Add data-authored camera lock zones with validated camera bounds, runtime release on exit, and a combat-gym encounter; test both lock/follow behavior and invalid anchors.
+- Add data-authored conveyor and bounce surfaces to the movement gym with typed validation and deterministic tests for carrying, launch velocity, and invalid speeds.
+- Add charged shots with a 600 ms minimum hold and visible progress feedback; test under-threshold rejection, charged damage, and projectile shape.
+- Add data-authored health drops to enemies; test stable drop IDs, one-time pickup persistence, and correct regeneration/omission after revisiting rooms.
+- Add charged-shot stun with deterministic behavior suppression and recovery after 700 ms; test shooter behavior before, during, and after the effect.
+- Add shielded enemies with ability weaknesses, visible shields, invalid-hit feedback, and data validation; test rejection and matching-weapon damage in the combat gym.
+- Add charged-area blast resolution with radius and obstacle occlusion; test nearby/far targets and blocked line of sight.
+- Add flag-revealed hidden doors that block movement and projectiles until revealed, then integrate them with map discovery; test reveal, traversal, and invalid data.
+- Add data-authored bosses with threshold-based phases, telegraphed attacks, melee/ranged damage, and defeat flags; test warning timing, phase transitions, validation, and save/restore in the Checkpoint Gym.
+- Add missile-gated breakable walls with collision, health, path release, and persistent destruction; test rejected weapons, repeated hits, room collision before/after, and save/restore in the Combat Gym.
+- Add shared player/enemy hazard resolution with data-authored enemy hazard immunity; test damage cooldown, immunity validation, and the spike-test enemy in the Checkpoint Gym.
+- Add multi-target relay switches while preserving the legacy single-door field; test target validation and that every linked gated door unlocks only after activation.
+- Add timed relay switches with non-persistent activation and deterministic expiry; test temporary door unlock, timer reset, and invalid durations.
+- Add ordered relay sequences with validated contiguous order, mistake resets, final-step door gates, and saved partial progress; test correct/incorrect order and restore.
+- Add floating combat damage indicators and bounded enemy knockback; test displayed damage values, expiry timing, and collision-safe knockback.
+- Add an opt-in hunter AI with idle/alert/pursue/attack plus shared hurt/stunned/defeated transitions; test alert timing, wall visibility, bounded pursuit, attack cooldown, and data validation in the Combat Gym.
+- Add missile burn and charged-pulse slow statuses with visible effects, periodic damage, movement scaling, and timers; test hit application, ticking, and expiry.
+- Verify optional upgrades do not gate critical exits; test skipping, leaving/revisiting, and collecting the Health Tank in the Checkpoint Gym.
 - Add checkpoint entities and respawn state, plus a visited-room map; test checkpoint activation/death/save-restore and map discovery/save-restore.
 - The sample now includes four connected gym rooms for movement, Double Jump, combat, and checkpoint practice; test room references, route access, and ability-gate enforcement.
-- Next: add air control, one-way platforms, camera scrolling, map reveal rules, additional traversal abilities, and larger encounter progression.
+- Next: add ledge traversal and slopes, optional/station-based progression, miniboss rewards/shortcuts, and editor authoring for the newly added runtime entities; continue with accessibility and content-pipeline work.
 
 **Exit criteria:** the playable foundation remains covered by integration tests; the full phase remains open until camera/map expansion, additional abilities, backtracking, and boss progression are implemented.
 

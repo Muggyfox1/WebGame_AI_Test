@@ -19,7 +19,10 @@ export function applyObjectProperties(levelData, selection, values) {
     pickup: 'pickups',
     upgrade: 'upgrades',
     switch: 'switches',
-    door: 'doors'
+    door: 'doors',
+    interactable: 'interactables',
+    checkpoint: 'checkpoints',
+    hazard: 'hazards'
   };
   if (!selection || !['player', 'goal', 'wall', ...Object.keys(entityCollections)].includes(selection.type)) {
     throw new Error('Select an editable room object first.');
@@ -79,6 +82,25 @@ export function applyObjectProperties(levelData, selection, values) {
     }
     if (!target.name) throw new Error('Name must not be empty.');
     if (!target.abilityId) throw new Error('Ability ID must not be empty.');
+  } else if (selection.type === 'interactable') {
+    if (values.name !== undefined) target.name = String(values.name).trim();
+    if (values.type !== undefined) target.type = String(values.type);
+    if (values.message !== undefined) target.message = String(values.message).trim();
+    if (values.interactionRange !== undefined) {
+      const range = Number(values.interactionRange);
+      if (!Number.isFinite(range) || range <= 0) throw new Error('Interaction range must be a positive number.');
+      target.interactionRange = range;
+    }
+    if (!target.name) throw new Error('Name must not be empty.');
+    if (!['sign', 'terminal'].includes(target.type)) throw new Error('Choose a sign or terminal type.');
+    if (!target.message) throw new Error('Interaction message must not be empty.');
+  } else if (selection.type === 'hazard') {
+    if (values.type !== undefined) target.type = String(values.type);
+    if (values.damage !== undefined) {
+      const damage = Number(values.damage);
+      if (!Number.isFinite(damage) || damage <= 0) throw new Error('Damage must be a positive number.');
+      target.damage = damage;
+    }
   } else if (selection.type === 'door') {
     if (values.name !== undefined) target.name = String(values.name).trim();
     if (values.health !== undefined) {
@@ -286,7 +308,7 @@ export default class Editor {
   }
 
   setTool(tool) {
-    if (!['select', 'wall', 'erase', 'player', 'enemy', 'pickup', 'upgrade', 'switch', 'door'].includes(tool)) return;
+    if (!['select', 'wall', 'erase', 'player', 'enemy', 'pickup', 'upgrade', 'switch', 'door', 'interactable', 'checkpoint', 'hazard'].includes(tool)) return;
     this.editTool = tool;
     document.documentElement.dataset.activeTool = tool;
     document.querySelectorAll('[data-tool]').forEach((button) => {
@@ -296,6 +318,8 @@ export default class Editor {
     });
     const activeToolName = tool === 'pickup'
       ? 'Health'
+      : tool === 'hazard'
+        ? 'Hazard'
       : `${tool[0].toUpperCase()}${tool.slice(1)}`;
     const activeToolLabel = document.getElementById('active-tool-name');
     const canvasToolLabel = document.getElementById('canvas-active-tool');
@@ -309,7 +333,7 @@ export default class Editor {
           ? `Click or drag to ${tool === 'wall' ? 'paint walls' : 'erase walls'}.`
           : `Click the room canvas to place the ${tool}.`;
     }
-    this.showStatus(['player', 'enemy', 'pickup', 'upgrade', 'switch', 'door'].includes(tool)
+    this.showStatus(['player', 'enemy', 'pickup', 'upgrade', 'switch', 'door', 'interactable', 'checkpoint', 'hazard'].includes(tool)
       ? `Place ${activeToolName}: click a cell on the room canvas.`
       : `Active tool: ${tool}.`);
   }
@@ -1097,6 +1121,9 @@ export default class Editor {
     else {
       const collections = [
         ['doors', 'door'],
+        ['interactables', 'interactable'],
+        ['hazards', 'hazard'],
+        ['checkpoints', 'checkpoint'],
         ['switches', 'switch'],
         ['enemies', 'enemy'],
         ['upgrades', 'upgrade'],
@@ -1148,7 +1175,7 @@ export default class Editor {
       this.canvas.setPointerCapture?.(event.pointerId);
       return;
     }
-    if (!['wall', 'erase', 'player', 'enemy', 'pickup', 'upgrade', 'switch', 'door'].includes(this.editTool)) return;
+    if (!['wall', 'erase', 'player', 'enemy', 'pickup', 'upgrade', 'switch', 'door', 'interactable', 'checkpoint', 'hazard'].includes(this.editTool)) return;
     const cell = this.cellFromPointer(event);
     if (!cell) return;
     this.isPointerDown = true;
@@ -1156,7 +1183,7 @@ export default class Editor {
     this.gestureSnapshot = this.snapshot();
     this.lastPaintedCell = null;
     this.canvas.setPointerCapture?.(event.pointerId);
-    if (['player', 'enemy', 'pickup', 'upgrade', 'switch', 'door'].includes(this.editTool)) {
+    if (['player', 'enemy', 'pickup', 'upgrade', 'switch', 'door', 'interactable', 'checkpoint', 'hazard'].includes(this.editTool)) {
       this.applyToolToCell(cell);
       this.finishGesture();
       return;
@@ -1227,7 +1254,7 @@ export default class Editor {
   }
 
   applyToolToCell({ x, y }) {
-    if (!['wall', 'erase', 'player', 'enemy', 'pickup', 'upgrade', 'switch', 'door'].includes(this.editTool)) return;
+    if (!['wall', 'erase', 'player', 'enemy', 'pickup', 'upgrade', 'switch', 'door', 'interactable', 'checkpoint', 'hazard'].includes(this.editTool)) return;
     const key = `${x},${y}`;
     if (key === this.lastPaintedCell) return;
     this.lastPaintedCell = key;
@@ -1240,7 +1267,7 @@ export default class Editor {
       const walls = this.getWallCoordinates();
       walls.delete(key);
       this.currentLevel.obstacles = this.wallObjectsFromCells(walls, tileSize);
-    } else if (['enemy', 'pickup', 'upgrade', 'switch', 'door'].includes(this.editTool)) {
+    } else if (['enemy', 'pickup', 'upgrade', 'switch', 'door', 'interactable', 'checkpoint', 'hazard'].includes(this.editTool)) {
       this.placeEntity(this.editTool, x, y);
     } else if (this.editTool === 'wall' || this.editTool === 'erase') {
       this.selectedObject = null;
@@ -1283,7 +1310,19 @@ export default class Editor {
         width: tileSize,
         height: Math.min(tileSize * 2, this.currentLevel.viewport.height),
         health: 3
-      }
+      },
+      interactable: {
+        collection: 'interactables',
+        color: '#4b98a8',
+        width: Math.min(tileSize, 24),
+        height: Math.min(tileSize, 24),
+        type: 'terminal',
+        name: 'Course Terminal',
+        message: 'Press E to interact.',
+        interactionRange: 64
+      },
+      checkpoint: { collection: 'checkpoints', color: '#58c995' },
+      hazard: { collection: 'hazards', color: '#ef5b5b', type: 'spikes', damage: 1 }
     };
     const definition = definitions[type];
     if (!definition) return;
@@ -1398,7 +1437,7 @@ export default class Editor {
         ? `Moved ${selectedType === 'pickup' ? 'health pickup' : selectedType}.`
         : this.editTool === 'erase'
         ? 'Erased level.'
-        : ['enemy', 'pickup', 'upgrade', 'switch', 'door'].includes(this.editTool)
+        : ['enemy', 'pickup', 'upgrade', 'switch', 'door', 'interactable', 'checkpoint', 'hazard'].includes(this.editTool)
           ? `Placed ${this.editTool === 'pickup' ? 'health pickup' : this.editTool}.`
           : this.editTool === 'player'
             ? `Placed ${this.editTool}.`
@@ -1525,6 +1564,15 @@ export default class Editor {
     (entities.doors || []).forEach((door) => {
       drawEntity(door, '#8a5b3e', door.requiresSwitchId ? 'LOCK' : 'DOOR', '#ffe2b7');
     });
+    (entities.interactables || []).forEach((item) => {
+      drawEntity(item, '#4b98a8', item.type === 'terminal' ? 'TERM' : 'SIGN', '#d7fff1');
+    });
+    (entities.checkpoints || []).forEach((item) => {
+      drawEntity(item, '#58c995', 'SAVE', '#d7fff1');
+    });
+    (entities.hazards || []).forEach((item) => {
+      drawEntity(item, '#ef5b5b', item.type === 'spikes' ? 'SPIKE' : item.type.toUpperCase(), '#ffe1dc');
+    });
     const activeScene = this.getCurrentScene();
     (activeScene?.entryPoints || []).forEach((entryPoint) => {
       this.context.fillStyle = entryPoint.id === this.currentEntryPointId ? '#78e8d0' : '#a9c5ff';
@@ -1560,7 +1608,10 @@ export default class Editor {
       pickup: 'pickups',
       upgrade: 'upgrades',
       switch: 'switches',
-      door: 'doors'
+      door: 'doors',
+      interactable: 'interactables',
+      checkpoint: 'checkpoints',
+      hazard: 'hazards'
     };
     const collection = collectionByType[this.selectedObject.type];
     if (collection) return this.currentLevel.entities?.[collection]?.[this.selectedObject.index] || null;
@@ -1631,6 +1682,14 @@ export default class Editor {
       );
       this.populateDoorEntrySelector(selected.targetSceneId, selected.targetEntryPointId);
       heading.textContent = `Selected door: ${selected.name || selected.id}`;
+    } else if (type === 'interactable') {
+      document.getElementById('interactable-name').value = selected.name || selected.id;
+      document.getElementById('interactable-type').value = selected.type;
+      document.getElementById('interactable-message').value = selected.message;
+      document.getElementById('interactable-range').value = selected.interactionRange;
+    } else if (type === 'hazard') {
+      document.getElementById('hazard-type').value = selected.type;
+      document.getElementById('hazard-damage').value = selected.damage;
     }
     const defaultColors = {
       wall: this.currentLevel.palette.wall,
@@ -1687,6 +1746,14 @@ export default class Editor {
       values.health = document.getElementById('door-health').value;
       values.targetSceneId = document.getElementById('door-target-scene').value;
       values.targetEntryPointId = document.getElementById('door-target-entry').value;
+    } else if (selectedType === 'interactable') {
+      values.name = document.getElementById('interactable-name').value;
+      values.type = document.getElementById('interactable-type').value;
+      values.message = document.getElementById('interactable-message').value;
+      values.interactionRange = document.getElementById('interactable-range').value;
+    } else if (selectedType === 'hazard') {
+      values.type = document.getElementById('hazard-type').value;
+      values.damage = document.getElementById('hazard-damage').value;
     }
     try {
       const updatedLevel = applyObjectProperties(this.currentLevel, this.selectedObject, values);
