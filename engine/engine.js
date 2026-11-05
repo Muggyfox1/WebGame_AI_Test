@@ -1,5 +1,13 @@
 import KeyboardTopDownController from './controllers/keyboardTopDownController.js';
 import PlatformerController from './controllers/platformerController.js';
+import { activateUpgradeStation, findNearbyInteractable, resolveInteractableMessage } from './interactions.js';
+import { addMapMarkerToSave, buildProgressionSummary, buildRoomMap } from './mapProgression.js';
+import {
+    createNormalizedSaveData,
+    readSaveFromStorage,
+    recordSceneState,
+    updateSaveLocation
+} from './saveState.js';
 import { normalizeLevelData } from '../shared/levelSchema.js';
 import {
     createRuntimeSaveData,
@@ -199,32 +207,35 @@ export default class Engine {
     }
 
     recordCurrentSceneState() {
-        if (!this.runtimeSaveData || !this.currentSceneId || !this.gameData) return;
-        const sceneState = this.runtimeSaveData.sceneStates[this.currentSceneId] || { flags: {} };
-        this.runtimeSaveData.sceneStates[this.currentSceneId] = {
-            ...sceneState,
-            entryPointId: this.currentEntryPointId,
-            playerPosition: { ...this.playerPosition }
-        };
+        recordSceneState(
+            this.runtimeSaveData,
+            this.currentSceneId,
+            this.currentEntryPointId,
+            this.playerPosition,
+            this.gameData
+        );
     }
 
     updateSaveLocation(entryPoint) {
-        if (!this.runtimeSaveData) return;
-        this.runtimeSaveData.currentSceneId = this.currentSceneId;
-        this.runtimeSaveData.entryPointId = entryPoint.id;
-        this.runtimeSaveData.playerPosition = { ...this.playerPosition };
+        updateSaveLocation(
+            this.runtimeSaveData,
+            this.currentSceneId,
+            entryPoint.id,
+            this.playerPosition
+        );
     }
 
     createSaveData() {
-        if (!this.projectData || !this.gameData) throw new Error('Load a project before saving progress.');
-        this.recordCurrentSceneState();
-        const scene = this.projectData.scenes.find((candidate) => candidate.id === this.currentSceneId);
-        this.runtimeSaveData.currentSceneId = this.currentSceneId;
-        this.runtimeSaveData.entryPointId = this.currentEntryPointId;
-        this.runtimeSaveData.playerPosition = { ...this.playerPosition };
-        this.runtimeSaveData.health = this.health;
-        this.runtimeSaveData.maxHealth = this.maxHealth;
-        return normalizeRuntimeSaveData(this.runtimeSaveData, this.projectData);
+        return createNormalizedSaveData({
+            runtimeSaveData: this.runtimeSaveData,
+            projectData: this.projectData,
+            currentSceneId: this.currentSceneId,
+            currentEntryPointId: this.currentEntryPointId,
+            playerPosition: this.playerPosition,
+            health: this.health,
+            maxHealth: this.maxHealth,
+            gameData: this.gameData
+        });
     }
 
     saveToStorage(storage = window.localStorage) {
@@ -252,9 +263,8 @@ export default class Engine {
 
     loadFromStorage(storage = window.localStorage) {
         if (!this.projectData) throw new Error('Load a project before restoring progress.');
-        const raw = storage.getItem(`${SAVE_KEY_PREFIX}${this.projectData.id}`);
-        if (!raw) throw new Error('No saved progress was found for this project.');
-        return this.loadSaveData(JSON.parse(raw));
+        const saveData = readSaveFromStorage(storage, SAVE_KEY_PREFIX, this.projectData.id);
+        return this.loadSaveData(saveData);
     }
 
     restoreFromStorage(storage = window.localStorage) {
@@ -311,72 +321,15 @@ export default class Engine {
     }
 
     getProgressionSummary() {
-        const abilities = Object.entries(this.runtimeSaveData?.abilities ?? {})
-            .filter(([, unlocked]) => Boolean(unlocked))
-            .map(([id]) => id);
-        const milestones = Object.entries(this.runtimeSaveData?.worldFlags ?? {})
-            .filter(([, complete]) => Boolean(complete))
-            .map(([id]) => id);
-        return {
-            abilities,
-            milestones,
-            health: { current: this.health, maximum: this.maxHealth },
-            visitedRooms: this.runtimeSaveData?.visitedScenes?.length ?? 0
-        };
+        return buildProgressionSummary(this.runtimeSaveData, this.health, this.maxHealth);
     }
 
     getRoomMap() {
-        const discovered = new Set(this.runtimeSaveData?.visitedScenes ?? []);
-        const rooms = this.projectData.scenes.map((scene) => {
-            const isVisited = discovered.has(scene.id);
-            const connectedToVisited = this.projectData.scenes.some((visitedScene) => discovered.has(visitedScene.id)
-                && ((visitedScene.level.entities.doors || []).some((door) =>
-                    door.targetSceneId === scene.id
-                    && (!door.hiddenUntilFlag || this.runtimeSaveData?.worldFlags?.[door.hiddenUntilFlag]))
-                    || (visitedScene.transitions || []).some((transition) => transition.action.sceneId === scene.id)));
-            const isRevealed = isVisited || connectedToVisited;
-            return {
-                id: scene.id,
-                name: isRevealed ? scene.name : 'Unexplored',
-                isCurrent: scene.id === this.currentSceneId,
-                isVisited,
-                isRevealed,
-                markers: this.runtimeSaveData?.mapMarkers?.[scene.id] || []
-            };
-        }).filter((room) => room.isRevealed);
-        const connections = [];
-        this.projectData.scenes.filter((scene) => discovered.has(scene.id)).forEach((scene) => {
-            const targets = [
-                ...(scene.level.entities.doors || [])
-                    .filter((door) => !door.hiddenUntilFlag || this.runtimeSaveData?.worldFlags?.[door.hiddenUntilFlag])
-                    .map((door) => door.targetSceneId),
-                ...(scene.transitions || []).map((transition) => transition.action.sceneId)
-            ];
-            targets.filter((sceneId) => this.projectData.scenes.some((candidate) => candidate.id === sceneId))
-                .forEach((sceneId) => {
-                connections.push({ source: scene.id, target: sceneId });
-            });
-        });
-        return { rooms, connections };
+        return buildRoomMap(this.projectData, this.runtimeSaveData, this.currentSceneId);
     }
 
     addMapMarker(sceneId, marker) {
-        const scene = this.projectData?.scenes.find((item) => item.id === sceneId);
-        if (!scene) throw new Error(`Cannot mark unknown scene "${sceneId}".`);
-        if (!this.runtimeSaveData.visitedScenes.includes(sceneId)) {
-            throw new Error('Map markers can only be placed in visited rooms.');
-        }
-        const { x, y, label = 'Marker' } = marker || {};
-        if (!Number.isFinite(Number(x)) || !Number.isFinite(Number(y))
-            || Number(x) < 0 || Number(y) < 0
-            || Number(x) > scene.level.viewport.width || Number(y) > scene.level.viewport.height
-            || typeof label !== 'string' || !label.trim()) {
-            throw new Error('Map marker requires a label and coordinates inside the room.');
-        }
-        const markers = this.runtimeSaveData.mapMarkers[sceneId] || [];
-        markers.push({ x: Number(x), y: Number(y), label: label.trim() });
-        this.runtimeSaveData.mapMarkers[sceneId] = markers;
-        return markers.at(-1);
+        return addMapMarkerToSave(this.projectData, this.runtimeSaveData, sceneId, marker);
     }
 
     resetRuntimeState() {
@@ -1251,22 +1204,13 @@ export default class Engine {
         if (!station) {
             const upgradeStation = this.upgradeStations.find((item) => overlaps(player, item));
             if (upgradeStation) {
-                if (upgradeStation.requiresFlag
-                    && !this.runtimeSaveData.worldFlags[upgradeStation.requiresFlag]) {
-                    this.statusMessage = `${upgradeStation.name || 'Upgrade station'} is inactive. Find ${upgradeStation.requiresFlag}.`;
+                const result = activateUpgradeStation(upgradeStation, this.runtimeSaveData);
+                if (!result.activated) {
+                    this.statusMessage = result.statusMessage;
                     return false;
                 }
-                const alreadyOwned = Boolean(this.runtimeSaveData.abilities[upgradeStation.abilityId]);
-                this.runtimeSaveData.abilities[upgradeStation.abilityId] = true;
-                if (upgradeStation.tutorialFlag) {
-                    this.runtimeSaveData.worldFlags[upgradeStation.tutorialFlag] = true;
-                }
-                upgradeStation.active = true;
                 this.syncControllerAbilities();
-                this.statusMessage = alreadyOwned
-                    ? `${upgradeStation.name || 'Upgrade station'}: upgrade already acquired.`
-                    : upgradeStation.tutorialMessage
-                        || `${upgradeStation.name || upgradeStation.abilityId} acquired!`;
+                this.statusMessage = result.statusMessage;
                 try {
                     this.saveToStorage();
                 } catch (error) {
@@ -1276,23 +1220,9 @@ export default class Engine {
             }
             const interactable = this.findNearbyInteractable(player);
             if (interactable) {
-                if (interactable.requiresFlag && !this.runtimeSaveData.worldFlags[interactable.requiresFlag]) {
-                    this.statusMessage = interactable.lockedMessage || `${interactable.name || 'This terminal'} is locked.`;
-                    return false;
-                }
-                this.statusMessage = interactable.message;
-                (interactable.actions || []).forEach((action) => {
-                    if (action.type === 'setWorldFlag') {
-                        this.runtimeSaveData.worldFlags[action.flagId] = action.value ?? true;
-                    } else if (action.type === 'showMessage') {
-                        this.statusMessage = action.message;
-                    }
-                });
-                const availableHint = (interactable.hints || [])
-                    .filter((hint) => hint.requiresFlags.every((flag) => this.runtimeSaveData.worldFlags[flag]))
-                    .at(-1);
-                if (availableHint) this.statusMessage = availableHint.message;
-                return true;
+                const result = resolveInteractableMessage(interactable, this.runtimeSaveData);
+                this.statusMessage = result.statusMessage;
+                return result.handled;
             }
             this.statusMessage = 'Nothing to interact with in reach and facing.';
             return false;
@@ -1320,22 +1250,7 @@ export default class Engine {
     }
 
     findNearbyInteractable(player) {
-        const facing = this.controller.facing === 'left' ? -1 : 1;
-        const playerX = player.x + player.width / 2;
-        const playerY = player.y + player.height / 2;
-        return (this.interactables || [])
-            .map((item) => {
-                const deltaX = item.x + item.width / 2 - playerX;
-                const deltaY = item.y + item.height / 2 - playerY;
-                return {
-                    item,
-                    distance: Math.hypot(deltaX, deltaY),
-                    isFacing: deltaX === 0 || Math.sign(deltaX) === facing
-                };
-            })
-            .filter(({ item, distance, isFacing }) =>
-                isFacing && distance <= Number(item.interactionRange ?? 64))
-            .sort((first, second) => first.distance - second.distance)[0]?.item ?? null;
+        return findNearbyInteractable(this.interactables, player, this.controller.facing);
     }
 
     checkHazards() {

@@ -1,6 +1,19 @@
 import { getSampleProjectData } from '../shared/sampleGameData.js';
-import { normalizeLevelData, validateLevelData } from '../shared/levelSchema.js';
+import { normalizeLevelData } from '../shared/levelSchema.js';
 import { normalizeProjectData, validateProjectData } from '../shared/projectSchema.js';
+import { applyObjectProperties } from './objectProperties.js';
+import {
+  ENTITY_COLLECTION_BY_TYPE,
+  ENTITY_PLACEMENT_TOOLS,
+  PAINT_TOOLS,
+  PLACEMENT_TOOLS,
+  VALID_TOOLS,
+  finishGestureMessage,
+  toolDisplayName,
+  toolHint,
+  toolStatusMessage
+} from './toolConfig.js';
+import { buildRoomGraph, layoutRoomGraph } from './worldGraph.js';
 
 const DRAFT_KEY = 'editor-created-level';
 const PLAYTEST_KEY = 'editor-playtest-level';
@@ -13,215 +26,7 @@ function rectanglesOverlap(first, second) {
     && first.y + first.height > second.y;
 }
 
-export function applyObjectProperties(levelData, selection, values) {
-  const entityCollections = {
-    enemy: 'enemies',
-    pickup: 'pickups',
-    upgrade: 'upgrades',
-    switch: 'switches',
-    door: 'doors',
-    interactable: 'interactables',
-    checkpoint: 'checkpoints',
-    hazard: 'hazards'
-  };
-  if (!selection || !['player', 'goal', 'wall', ...Object.keys(entityCollections)].includes(selection.type)) {
-    throw new Error('Select an editable room object first.');
-  }
-  const level = JSON.parse(JSON.stringify(levelData));
-  const target = selection.type === 'player'
-    ? level.player
-    : selection.type === 'goal'
-      ? level.goal
-      : selection.type === 'wall'
-        ? level.obstacles[selection.index]
-        : level.entities?.[entityCollections[selection.type]]?.[selection.index];
-  if (!target) throw new Error('The selected object no longer exists.');
-
-  const numericProperties = selection.type === 'player'
-    ? ['x', 'y', 'size', 'speed']
-    : ['x', 'y', 'width', 'height'];
-  numericProperties.forEach((property) => {
-    const value = Number(values[property]);
-    if (!Number.isFinite(value) || (value <= 0 && !['x', 'y'].includes(property))) {
-      throw new Error(`${property} must be a valid ${['x', 'y'].includes(property) ? 'coordinate' : 'positive number'}.`);
-    }
-    target[property] = value;
-  });
-
-  const color = String(values.color || '').trim();
-  const isHexColor = /^#(?:[\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(color);
-  const isBrowserColor = typeof CSS !== 'undefined' && CSS.supports('color', color);
-  if (!color || (!isHexColor && !isBrowserColor)) throw new Error('Enter a valid CSS color.');
-  target.color = color;
-
-  if (selection.type === 'enemy') {
-    ['health', 'damage'].forEach((property) => {
-      if (values[property] === undefined) return;
-      const value = Number(values[property]);
-      if (!Number.isInteger(value) || value <= 0) throw new Error(`${property} must be a positive whole number.`);
-      target[property] = value;
-    });
-  } else if (selection.type === 'pickup') {
-    if (values.amount !== undefined) {
-      const amount = Number(values.amount);
-      if (!Number.isInteger(amount) || amount <= 0) throw new Error('Health restored must be a positive whole number.');
-      target.amount = amount;
-    }
-  } else if (selection.type === 'upgrade' || selection.type === 'switch') {
-    if (values.name !== undefined) target.name = String(values.name).trim();
-    if (values.abilityId !== undefined) target.abilityId = String(values.abilityId).trim();
-    if (selection.type === 'switch' && values.targetDoorId !== undefined) {
-      const previousDoorId = target.targetDoorId;
-      target.targetDoorId = String(values.targetDoorId).trim();
-      const previousDoor = level.entities.doors.find((door) => door.id === previousDoorId);
-      if (previousDoor?.requiresSwitchId === target.id) delete previousDoor.requiresSwitchId;
-      const targetDoor = level.entities.doors.find((door) => door.id === target.targetDoorId);
-      if (!targetDoor) throw new Error('Select a door for this switch.');
-      targetDoor.requiresSwitchId = target.id;
-      targetDoor.requiresAbility = target.abilityId;
-    }
-    if (!target.name) throw new Error('Name must not be empty.');
-    if (!target.abilityId) throw new Error('Ability ID must not be empty.');
-  } else if (selection.type === 'interactable') {
-    if (values.name !== undefined) target.name = String(values.name).trim();
-    if (values.type !== undefined) target.type = String(values.type);
-    if (values.message !== undefined) target.message = String(values.message).trim();
-    if (values.interactionRange !== undefined) {
-      const range = Number(values.interactionRange);
-      if (!Number.isFinite(range) || range <= 0) throw new Error('Interaction range must be a positive number.');
-      target.interactionRange = range;
-    }
-    if (!target.name) throw new Error('Name must not be empty.');
-    if (!['sign', 'terminal'].includes(target.type)) throw new Error('Choose a sign or terminal type.');
-    if (!target.message) throw new Error('Interaction message must not be empty.');
-  } else if (selection.type === 'hazard') {
-    if (values.type !== undefined) target.type = String(values.type);
-    if (values.damage !== undefined) {
-      const damage = Number(values.damage);
-      if (!Number.isFinite(damage) || damage <= 0) throw new Error('Damage must be a positive number.');
-      target.damage = damage;
-    }
-  } else if (selection.type === 'door') {
-    if (values.name !== undefined) target.name = String(values.name).trim();
-    if (values.health !== undefined) {
-      const health = Number(values.health);
-      if (!Number.isInteger(health) || health <= 0) throw new Error('Door health must be a positive whole number.');
-      target.health = health;
-    }
-    if (values.targetSceneId !== undefined) target.targetSceneId = String(values.targetSceneId);
-    if (values.targetEntryPointId !== undefined) target.targetEntryPointId = String(values.targetEntryPointId);
-    if (!target.name) throw new Error('Door name must not be empty.');
-    if (!target.targetSceneId || !target.targetEntryPointId) {
-      throw new Error('Choose a destination room and entry point for the door.');
-    }
-  }
-
-  if (selection.type === 'wall') {
-    const tileSize = level.tiles?.size || 1;
-    if (numericProperties.some((property) => target[property] % tileSize !== 0)) {
-      throw new Error(`Wall position and dimensions must align to the ${tileSize}px tile grid.`);
-    }
-  } else if (selection.type === 'enemy') {
-    const tileSize = level.tiles?.size || 1;
-    target.patrol = {
-      minX: Math.min(target.patrol?.minX ?? target.x, target.x),
-      maxX: Math.max(target.patrol?.maxX ?? target.x + target.width, target.x + target.width)
-    };
-    if (target.patrol.maxX - target.patrol.minX < tileSize) {
-      target.patrol.maxX = Math.min(level.viewport.width, target.patrol.minX + tileSize);
-      target.patrol.minX = Math.max(0, target.patrol.maxX - tileSize);
-    }
-  }
-
-  const errors = validateLevelData(level);
-  if (errors.length) throw new Error(errors.join(' '));
-  const player = {
-    x: level.player.x,
-    y: level.player.y,
-    width: level.player.size,
-    height: level.player.size
-  };
-  if (selection.type === 'wall') {
-    const otherWalls = level.obstacles.filter((wall, index) => index !== selection.index);
-    if (otherWalls.some((wall) => rectanglesOverlap(target, wall))) {
-      throw new Error('Walls cannot overlap other walls.');
-    }
-    if (rectanglesOverlap(target, player) || rectanglesOverlap(target, level.goal)) {
-      throw new Error('Walls cannot overlap the player or goal.');
-    }
-  } else if (selection.type === 'player' && level.obstacles.some((wall) => rectanglesOverlap(player, wall))) {
-    throw new Error('The player cannot overlap a wall.');
-  } else if (selection.type === 'goal' && level.obstacles.some((wall) => rectanglesOverlap(level.goal, wall))) {
-    throw new Error('The goal cannot overlap a wall.');
-  }
-  return level;
-}
-
-export function buildRoomGraph(project, currentSceneId) {
-  const rooms = project.scenes.map((scene, index) => ({
-    id: scene.id,
-    name: scene.name,
-    index,
-    isStart: scene.id === project.startSceneId,
-    isCurrent: scene.id === currentSceneId,
-    entryPoints: scene.entryPoints || []
-  }));
-  const edges = [];
-
-  project.scenes.forEach((scene) => {
-    (scene.level.entities?.doors || []).forEach((door) => {
-      const destination = project.scenes.find((candidate) => candidate.id === door.targetSceneId);
-      if (!destination) return;
-      const entryPoint = destination.entryPoints?.find((candidate) => candidate.id === door.targetEntryPointId);
-      edges.push({
-        source: scene.id,
-        target: destination.id,
-        type: 'door',
-        label: `${door.name || door.id} → ${entryPoint?.name || door.targetEntryPointId}`
-      });
-    });
-    (scene.transitions || []).forEach((transition) => {
-      const destination = project.scenes.find((candidate) => candidate.id === transition.action.sceneId);
-      if (!destination) return;
-      const entryPoint = destination.entryPoints?.find((candidate) => candidate.id === transition.action.entryPointId);
-      edges.push({
-        source: scene.id,
-        target: destination.id,
-        type: 'transition',
-        label: `Goal → ${entryPoint?.name || transition.action.entryPointId}`
-      });
-    });
-  });
-
-  return { rooms, edges };
-}
-
-export function layoutRoomGraph(rooms, savedPositions = new Map()) {
-  const columns = Math.min(3, Math.max(1, rooms.length));
-  const columnGap = 285;
-  const rowGap = 175;
-  const nodeWidth = 230;
-  const nodeHeight = 120;
-  const margin = 35;
-  const positions = new Map(rooms.map((room) => {
-    const saved = savedPositions.get(room.id);
-    return [room.id, saved
-      ? { x: Math.max(margin, saved.x), y: Math.max(margin, saved.y) }
-      : {
-        x: margin + (room.index % columns) * columnGap,
-        y: margin + Math.floor(room.index / columns) * rowGap
-      }];
-  }));
-  const width = Math.max(
-    margin * 2 + columns * columnGap,
-    ...[...positions.values()].map(({ x }) => x + nodeWidth + margin)
-  );
-  const height = Math.max(
-    margin * 2 + Math.ceil(rooms.length / columns) * rowGap,
-    ...[...positions.values()].map(({ y }) => y + nodeHeight + margin)
-  );
-  return { positions, width, height, nodeWidth, nodeHeight };
-}
+export { applyObjectProperties, buildRoomGraph, layoutRoomGraph };
 
 export default class Editor {
   constructor() {
@@ -308,7 +113,7 @@ export default class Editor {
   }
 
   setTool(tool) {
-    if (!['select', 'wall', 'erase', 'player', 'enemy', 'pickup', 'upgrade', 'switch', 'door', 'interactable', 'checkpoint', 'hazard'].includes(tool)) return;
+    if (!VALID_TOOLS.includes(tool)) return;
     this.editTool = tool;
     document.documentElement.dataset.activeTool = tool;
     document.querySelectorAll('[data-tool]').forEach((button) => {
@@ -316,26 +121,16 @@ export default class Editor {
       button.classList.toggle('active', active);
       button.setAttribute('aria-pressed', String(active));
     });
-    const activeToolName = tool === 'pickup'
-      ? 'Health'
-      : tool === 'hazard'
-        ? 'Hazard'
-      : `${tool[0].toUpperCase()}${tool.slice(1)}`;
+    const activeToolName = toolDisplayName(tool);
     const activeToolLabel = document.getElementById('active-tool-name');
     const canvasToolLabel = document.getElementById('canvas-active-tool');
     if (activeToolLabel) activeToolLabel.textContent = activeToolName;
     if (canvasToolLabel) canvasToolLabel.textContent = activeToolName;
     const hint = document.getElementById('tool-hint');
     if (hint) {
-      hint.textContent = tool === 'select'
-        ? 'Click an object to select it, then drag to move it.'
-        : tool === 'wall' || tool === 'erase'
-          ? `Click or drag to ${tool === 'wall' ? 'paint walls' : 'erase walls'}.`
-          : `Click the room canvas to place the ${tool}.`;
+      hint.textContent = toolHint(tool);
     }
-    this.showStatus(['player', 'enemy', 'pickup', 'upgrade', 'switch', 'door', 'interactable', 'checkpoint', 'hazard'].includes(tool)
-      ? `Place ${activeToolName}: click a cell on the room canvas.`
-      : `Active tool: ${tool}.`);
+    this.showStatus(toolStatusMessage(tool));
   }
 
   showWorkspace(name) {
@@ -1175,7 +970,7 @@ export default class Editor {
       this.canvas.setPointerCapture?.(event.pointerId);
       return;
     }
-    if (!['wall', 'erase', 'player', 'enemy', 'pickup', 'upgrade', 'switch', 'door', 'interactable', 'checkpoint', 'hazard'].includes(this.editTool)) return;
+    if (!PAINT_TOOLS.includes(this.editTool) && !PLACEMENT_TOOLS.includes(this.editTool)) return;
     const cell = this.cellFromPointer(event);
     if (!cell) return;
     this.isPointerDown = true;
@@ -1183,7 +978,7 @@ export default class Editor {
     this.gestureSnapshot = this.snapshot();
     this.lastPaintedCell = null;
     this.canvas.setPointerCapture?.(event.pointerId);
-    if (['player', 'enemy', 'pickup', 'upgrade', 'switch', 'door', 'interactable', 'checkpoint', 'hazard'].includes(this.editTool)) {
+    if (PLACEMENT_TOOLS.includes(this.editTool)) {
       this.applyToolToCell(cell);
       this.finishGesture();
       return;
@@ -1198,7 +993,7 @@ export default class Editor {
       if (point) this.moveSelectedObject(point);
       return;
     }
-    if (!['wall', 'erase'].includes(this.editTool)) return;
+    if (!PAINT_TOOLS.includes(this.editTool)) return;
     const cell = this.cellFromPointer(event);
     if (cell) this.applyToolToCell(cell);
   }
@@ -1254,7 +1049,7 @@ export default class Editor {
   }
 
   applyToolToCell({ x, y }) {
-    if (!['wall', 'erase', 'player', 'enemy', 'pickup', 'upgrade', 'switch', 'door', 'interactable', 'checkpoint', 'hazard'].includes(this.editTool)) return;
+    if (!PAINT_TOOLS.includes(this.editTool) && !PLACEMENT_TOOLS.includes(this.editTool)) return;
     const key = `${x},${y}`;
     if (key === this.lastPaintedCell) return;
     this.lastPaintedCell = key;
@@ -1267,7 +1062,7 @@ export default class Editor {
       const walls = this.getWallCoordinates();
       walls.delete(key);
       this.currentLevel.obstacles = this.wallObjectsFromCells(walls, tileSize);
-    } else if (['enemy', 'pickup', 'upgrade', 'switch', 'door', 'interactable', 'checkpoint', 'hazard'].includes(this.editTool)) {
+    } else if (ENTITY_PLACEMENT_TOOLS.includes(this.editTool)) {
       this.placeEntity(this.editTool, x, y);
     } else if (this.editTool === 'wall' || this.editTool === 'erase') {
       this.selectedObject = null;
@@ -1433,15 +1228,7 @@ export default class Editor {
     this.objectDrag = null;
     if (before && before !== this.snapshot()) {
       this.commitSnapshot(before);
-      const message = kind === 'move'
-        ? `Moved ${selectedType === 'pickup' ? 'health pickup' : selectedType}.`
-        : this.editTool === 'erase'
-        ? 'Erased level.'
-        : ['enemy', 'pickup', 'upgrade', 'switch', 'door', 'interactable', 'checkpoint', 'hazard'].includes(this.editTool)
-          ? `Placed ${this.editTool === 'pickup' ? 'health pickup' : this.editTool}.`
-          : this.editTool === 'player'
-            ? `Placed ${this.editTool}.`
-            : 'Edited level.';
+      const message = finishGestureMessage(kind, selectedType, this.editTool);
       this.finishEdit(message);
       this.renderPropertyInspector();
     }
@@ -1603,17 +1390,7 @@ export default class Editor {
     if (this.selectedObject.type === 'player') return this.currentLevel.player;
     if (this.selectedObject.type === 'goal') return this.currentLevel.goal;
     if (this.selectedObject.type === 'wall') return this.currentLevel.obstacles[this.selectedObject.index] || null;
-    const collectionByType = {
-      enemy: 'enemies',
-      pickup: 'pickups',
-      upgrade: 'upgrades',
-      switch: 'switches',
-      door: 'doors',
-      interactable: 'interactables',
-      checkpoint: 'checkpoints',
-      hazard: 'hazards'
-    };
-    const collection = collectionByType[this.selectedObject.type];
+    const collection = ENTITY_COLLECTION_BY_TYPE[this.selectedObject.type];
     if (collection) return this.currentLevel.entities?.[collection]?.[this.selectedObject.index] || null;
     return null;
   }
