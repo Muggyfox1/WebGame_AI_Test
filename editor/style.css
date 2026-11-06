@@ -572,6 +572,23 @@ summary:hover { background: #172635; }
   font-size: 0.76rem;
 }
 
+.toolbar-actions .playtest-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 6px;
+  margin: 0;
+  font-size: 0.72rem;
+  color: #9cb4bf;
+}
+
+.toolbar-actions .playtest-option select {
+  min-height: 32px;
+  min-width: 112px;
+  padding: 5px 8px;
+  font-size: 0.74rem;
+}
+
 .primary-button,
 .form-actions button:first-child,
 .property-form button {

@@ -71,6 +71,15 @@
               <button id="undo-button" type="button" title="Undo (Ctrl+Z)" disabled>Undo</button>
               <button id="redo-button" type="button" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
               <button id="refresh-preview-button" type="button">Refresh</button>
+              <label class="playtest-option" for="playtest-spawn-mode">Spawn
+                <select id="playtest-spawn-mode" aria-label="Playtest spawn mode">
+                  <option value="entry-point">Selected entry</option>
+                  <option value="checkpoint">Checkpoint</option>
+                </select>
+              </label>
+              <label class="playtest-option" id="playtest-checkpoint-wrapper" for="playtest-checkpoint" hidden>Checkpoint
+                <select id="playtest-checkpoint" aria-label="Playtest checkpoint"></select>
+              </label>
               <button id="playtest-button" type="button" class="primary-button">Playtest</button>
             </div>
           </div>
@@ -265,6 +274,12 @@
                 </select></label>
                 <label>Message <input id="interactable-message" type="text" maxlength="240" /></label>
                 <label>Range <input id="interactable-range" type="number" min="1" step="1" /></label>
+                <label>Actions (JSON array)
+                  <textarea id="interactable-actions" rows="5" spellcheck="false"></textarea>
+                </label>
+                <label>Hints (JSON array)
+                  <textarea id="interactable-hints" rows="4" spellcheck="false"></textarea>
+                </label>
               </fieldset>
               <fieldset class="entity-property-group" data-entity-group="hazard" hidden>
                 <legend>Hazard settings</legend>

@@ -21,7 +21,7 @@ export function findNearbyInteractable(interactables, player, facing) {
         .sort((first, second) => first.distance - second.distance)[0]?.item ?? null;
 }
 
-export function resolveInteractableMessage(interactable, runtimeSaveData) {
+export function resolveInteractableMessage(interactable, runtimeSaveData, actionHandlers = {}) {
     if (interactable.requiresFlag && !runtimeSaveData.worldFlags[interactable.requiresFlag]) {
         return {
             handled: false,
@@ -29,13 +29,21 @@ export function resolveInteractableMessage(interactable, runtimeSaveData) {
         };
     }
     let statusMessage = interactable.message;
-    (interactable.actions || []).forEach((action) => {
+    for (const action of interactable.actions || []) {
         if (action.type === 'setWorldFlag') {
             runtimeSaveData.worldFlags[action.flagId] = action.value ?? true;
         } else if (action.type === 'showMessage') {
             statusMessage = action.message;
+        } else if (typeof actionHandlers[action.type] === 'function') {
+            const result = actionHandlers[action.type](action) || {};
+            if (typeof result.statusMessage === 'string' && result.statusMessage.trim()) {
+                statusMessage = result.statusMessage;
+            }
+            if (result.handled === false) {
+                return { handled: false, statusMessage };
+            }
         }
-    });
+    }
     const availableHint = (interactable.hints || [])
         .filter((hint) => hasRequiredFlags(runtimeSaveData.worldFlags, hint.requiresFlags))
         .at(-1);

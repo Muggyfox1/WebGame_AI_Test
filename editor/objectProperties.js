@@ -7,6 +7,20 @@ function rectanglesOverlap(first, second) {
     && first.y + first.height > second.y;
 }
 
+function parseJsonArray(rawValue, fieldName) {
+  if (rawValue === undefined) return undefined;
+  const trimmed = String(rawValue).trim();
+  if (!trimmed) return [];
+  let parsed;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch (error) {
+    throw new Error(`${fieldName} must be valid JSON.`);
+  }
+  if (!Array.isArray(parsed)) throw new Error(`${fieldName} must be a JSON array.`);
+  return parsed;
+}
+
 export function applyObjectProperties(levelData, selection, values) {
   const entityCollections = {
     enemy: 'enemies',
@@ -85,6 +99,10 @@ export function applyObjectProperties(levelData, selection, values) {
       if (!Number.isFinite(range) || range <= 0) throw new Error('Interaction range must be a positive number.');
       target.interactionRange = range;
     }
+    const actions = parseJsonArray(values.actionsJson, 'Actions');
+    if (actions !== undefined) target.actions = actions;
+    const hints = parseJsonArray(values.hintsJson, 'Hints');
+    if (hints !== undefined) target.hints = hints;
     if (!target.name) throw new Error('Name must not be empty.');
     if (!['sign', 'terminal'].includes(target.type)) throw new Error('Choose a sign or terminal type.');
     if (!target.message) throw new Error('Interaction message must not be empty.');

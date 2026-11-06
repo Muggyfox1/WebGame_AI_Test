@@ -27,6 +27,15 @@ function entityFlag(type, sceneId, entityId) {
     return `${type}:${sceneId}:${entityId}`;
 }
 
+function sanitizeLocalizedValue(value) {
+    return String(value)
+        .replaceAll('&', '&amp;')
+        .replaceAll('<', '&lt;')
+        .replaceAll('>', '&gt;')
+        .replaceAll('"', '&quot;')
+        .replaceAll("'", '&#39;');
+}
+
 export default class Engine {
     constructor(canvas = null) {
         this.canvas = canvas;
@@ -67,6 +76,16 @@ export default class Engine {
         this.hasWon = false;
         this.mapVisible = false;
         this.progressionVisible = false;
+        this.settingsMenuVisible = false;
+        this.resumeAfterSettingsMenu = false;
+        this.cameraShakeTime = 0;
+        this.cameraShakeStrength = 0;
+        this.activeNotifications = [];
+        this.queuedAudioCues = [];
+        this.requestedAudioCues = [];
+        this.activeDialogueId = null;
+        this.activeDialogue = null;
+        this.suppressNotifications = false;
         this.statusMessage = 'Loading game data...';
     }
 
@@ -128,6 +147,76 @@ export default class Engine {
         return { ...aimAssist };
     }
 
+    setDifficulty(difficulty) {
+        const gameplay = this.runtimeSaveData?.settings?.gameplay;
+        if (!gameplay) throw new Error('Load a project before changing gameplay settings.');
+        if (!['easy', 'normal', 'hard'].includes(difficulty)) {
+            throw new Error('Difficulty must be easy, normal, or hard.');
+        }
+        gameplay.difficulty = difficulty;
+        return { ...gameplay };
+    }
+
+    setAudioBus(bus, options = {}) {
+        const audio = this.runtimeSaveData?.settings?.audio;
+        if (!audio) throw new Error('Load a project before changing audio settings.');
+        if (!['master', 'music', 'sfx'].includes(bus)) {
+            throw new Error(`Unknown audio bus "${bus}".`);
+        }
+        if (!options || typeof options !== 'object' || Array.isArray(options)) {
+            throw new Error('Audio options must be an object.');
+        }
+        if (Object.hasOwn(options, 'volume')) {
+            const volume = Number(options.volume);
+            if (!Number.isFinite(volume) || volume < 0 || volume > 1) {
+                throw new Error(`Audio bus "${bus}" volume must be between 0 and 1.`);
+            }
+            audio[bus].volume = volume;
+        }
+        if (Object.hasOwn(options, 'muted')) {
+            if (typeof options.muted !== 'boolean') {
+                throw new Error(`Audio bus "${bus}" muted must be a boolean.`);
+            }
+            audio[bus].muted = options.muted;
+        }
+        return structuredClone(audio);
+    }
+
+    getAvailableLocales() {
+        const locales = Object.keys(this.projectData?.localization?.locales || {});
+        return locales.length ? locales.sort() : ['en'];
+    }
+
+    setLocale(locale) {
+        const localization = this.runtimeSaveData?.settings?.localization;
+        if (!localization) throw new Error('Load a project before changing localization settings.');
+        if (typeof locale !== 'string' || !locale.trim()) {
+            throw new Error('Locale must be a non-empty string.');
+        }
+        const normalized = locale.trim();
+        if (!this.getAvailableLocales().includes(normalized)) {
+            throw new Error(`Locale "${normalized}" is not available in this project.`);
+        }
+        localization.locale = normalized;
+        return { ...localization };
+    }
+
+    localizeText(key, params = {}, fallback = null) {
+        const localization = this.runtimeSaveData?.settings?.localization
+            || { locale: 'en', fallbackLocale: 'en' };
+        const defaultLocale = this.projectData?.localization?.defaultLocale || 'en';
+        const locales = this.projectData?.localization?.locales || {};
+        const message = locales[localization.locale]?.[key]
+            || locales[localization.fallbackLocale]?.[key]
+            || locales[defaultLocale]?.[key]
+            || fallback
+            || key;
+        return String(message).replace(/\{([a-zA-Z0-9_]+)\}/g, (_match, name) => {
+            if (!Object.hasOwn(params, name)) return `{${name}}`;
+            return sanitizeLocalizedValue(params[name]);
+        });
+    }
+
     damageBreakableWall(wall, damage) {
         if (wall.requiresAbility && !this.runtimeSaveData.abilities[wall.requiresAbility]) {
             this.statusMessage = `Wall requires the ${wall.requiresAbility} upgrade.`;
@@ -151,6 +240,10 @@ export default class Engine {
         }
         if (projectile.slowDuration > 0) {
             enemy.slowTime = Math.max(enemy.slowTime || 0, projectile.slowDuration);
+        }
+        if (projectile.ruptureDuration > 0) {
+            enemy.ruptureTime = Math.max(enemy.ruptureTime || 0, projectile.ruptureDuration);
+            enemy.ruptureTickRemaining = enemy.ruptureTickRemaining || 300;
         }
     }
 
@@ -197,6 +290,9 @@ export default class Engine {
         this.resetRuntimeState();
         if (!this.runtimeSaveData.visitedScenes.includes(scene.id)) {
             this.runtimeSaveData.visitedScenes.push(scene.id);
+            if (!this.suppressNotifications) {
+                this.notifyOnce(`room:${scene.id}`, `Discovered room: ${scene.name}.`, 'discovery');
+            }
         }
         if (this.controllerMode === 'platformer') {
             this.controller.facing = entryPoint.direction === 'left' ? 'left' : 'right';
@@ -249,11 +345,21 @@ export default class Engine {
         const normalizedSave = normalizeRuntimeSaveData(saveData, this.projectData);
         const scene = this.projectData.scenes.find((candidate) => candidate.id === normalizedSave.currentSceneId);
         const entryPoint = scene.entryPoints.find((candidate) => candidate.id === normalizedSave.entryPointId);
-        this.loadScene(scene.id, entryPoint.id);
+        this.suppressNotifications = true;
+        try {
+            this.loadScene(scene.id, entryPoint.id);
+        } finally {
+            this.suppressNotifications = false;
+        }
         this.playerPosition = { ...normalizedSave.playerPosition };
         this.health = normalizedSave.health;
         this.maxHealth = normalizedSave.maxHealth;
         this.runtimeSaveData = normalizedSave;
+        this.activeNotifications = [];
+        this.queuedAudioCues = [];
+        this.requestedAudioCues = [];
+        this.activeDialogueId = null;
+        this.activeDialogue = null;
         this.syncControllerAbilities();
         this.syncControllerBindings();
         this.refreshSceneEntities();
@@ -301,9 +407,13 @@ export default class Engine {
     }
 
     getMovementInstructions() {
-        return this.controllerMode === 'platformer'
+        const fallback = this.controllerMode === 'platformer'
             ? 'Move ←/→  |  Jump Space  |  Melee Z  |  Fire X/J  |  Charge V  |  Drop ↓+Space  |  Dash Shift  |  Grapple G  |  Weapon C  |  Interact E'
             : 'Use the arrow keys to reach the goal.';
+        const key = this.controllerMode === 'platformer'
+            ? 'instructions.platformer'
+            : 'instructions.topDown';
+        return this.localizeText(key, {}, fallback);
     }
 
     toggleMap() {
@@ -324,8 +434,261 @@ export default class Engine {
         return buildProgressionSummary(this.runtimeSaveData, this.health, this.maxHealth);
     }
 
+    getHudSnapshot() {
+        const abilities = Object.entries(this.runtimeSaveData?.abilities || {})
+            .filter(([, enabled]) => Boolean(enabled))
+            .map(([id]) => id)
+            .sort();
+        const objectives = this.runtimeSaveData?.objectives || {};
+        const completedObjectives = Object.values(objectives)
+            .filter((status) => status === 'completed').length;
+        return {
+            health: this.health,
+            maxHealth: this.maxHealth,
+            roomId: this.currentSceneId,
+            roomIndex: this.projectData?.scenes.findIndex((scene) => scene.id === this.currentSceneId) ?? -1,
+            roomTotal: this.projectData?.scenes.length ?? 0,
+            selectedWeapon: this.runtimeSaveData?.selectedWeapon || 'pulse',
+            abilities,
+            objectiveTotal: Object.keys(objectives).length,
+            objectiveCompleted: completedObjectives,
+            activeDialogueId: this.activeDialogueId,
+            locale: this.runtimeSaveData?.settings?.localization?.locale || 'en',
+            mapVisible: this.mapVisible,
+            progressionVisible: this.progressionVisible,
+            settingsMenuVisible: this.settingsMenuVisible,
+            paused: this.state === 'paused',
+            statusMessage: this.statusMessage
+        };
+    }
+
+    getAccessibilitySnapshot() {
+        const settings = this.runtimeSaveData?.settings?.accessibility || {
+            reducedMotion: false,
+            reduceFlashes: false,
+            highContrast: false,
+            screenShake: true
+        };
+        const highContrast = Boolean(settings.highContrast);
+        return {
+            ...settings,
+            useAnimatedDarkness: !settings.reducedMotion,
+            useInvulnerabilityBlink: !settings.reduceFlashes,
+            palette: {
+                hudTopBackground: highContrast ? '#000000' : 'rgba(8, 17, 28, 0.92)',
+                hudTopText: highContrast ? '#ffffff' : '#d7e9ec',
+                hudBottomBackground: highContrast ? '#000000' : 'rgba(8, 17, 28, 0.82)',
+                hudBottomText: highContrast ? '#ffffff' : '#a9c5c6'
+            }
+        };
+    }
+
+    openSettingsMenu() {
+        if (this.settingsMenuVisible) return true;
+        this.resumeAfterSettingsMenu = this.state === 'running';
+        if (this.resumeAfterSettingsMenu) this.pause();
+        this.settingsMenuVisible = true;
+        return true;
+    }
+
+    closeSettingsMenu() {
+        if (!this.settingsMenuVisible) return false;
+        this.settingsMenuVisible = false;
+        if (this.resumeAfterSettingsMenu && this.state === 'paused') this.start();
+        this.resumeAfterSettingsMenu = false;
+        return true;
+    }
+
+    toggleSettingsMenu() {
+        return this.settingsMenuVisible
+            ? this.closeSettingsMenu()
+            : this.openSettingsMenu();
+    }
+
     getRoomMap() {
         return buildRoomMap(this.projectData, this.runtimeSaveData, this.currentSceneId);
+    }
+
+    getNotifications() {
+        return this.activeNotifications.map((notification) => ({ ...notification }));
+    }
+
+    getDialogueState() {
+        return this.activeDialogue
+            ? structuredClone(this.activeDialogue)
+            : null;
+    }
+
+    dismissNotification(notificationId) {
+        if (!this.runtimeSaveData?.notifications?.dismissed) return false;
+        const index = this.activeNotifications.findIndex((item) => item.id === notificationId);
+        if (index < 0) return false;
+        this.activeNotifications.splice(index, 1);
+        this.runtimeSaveData.notifications.dismissed[notificationId] = true;
+        return true;
+    }
+
+    notifyOnce(notificationId, message, type = 'discovery') {
+        if (!this.runtimeSaveData?.notifications?.seen) return false;
+        if (this.runtimeSaveData.notifications.seen[notificationId]) return false;
+        this.runtimeSaveData.notifications.seen[notificationId] = true;
+        if (!this.runtimeSaveData.notifications.dismissed[notificationId]) {
+            this.activeNotifications.push({ id: notificationId, type, message });
+        }
+        return true;
+    }
+
+    setObjective(objectiveId, status = 'completed', message = null) {
+        if (typeof objectiveId !== 'string' || !objectiveId.trim()) {
+            return { handled: false, statusMessage: 'Objective update is missing objectiveId.' };
+        }
+        if (!['active', 'completed'].includes(status)) {
+            return { handled: false, statusMessage: `Objective status "${status}" is invalid.` };
+        }
+        if (!this.runtimeSaveData.objectives) this.runtimeSaveData.objectives = {};
+        this.runtimeSaveData.objectives[objectiveId] = status;
+        const statusMessage = message
+            || (status === 'completed'
+                ? `Objective complete: ${objectiveId}.`
+                : `Objective added: ${objectiveId}.`);
+        return { handled: true, statusMessage };
+    }
+
+    startDialogue(dialogueId, message = null) {
+        if (typeof dialogueId !== 'string' || !dialogueId.trim()) {
+            return { handled: false, statusMessage: 'Dialogue action is missing dialogueId.' };
+        }
+        const dialogue = (this.gameData?.dialogues || []).find((item) => item.id === dialogueId);
+        if (dialogue) {
+            if (!this.runtimeSaveData.dialogueProgress) this.runtimeSaveData.dialogueProgress = {};
+            const nodeId = this.runtimeSaveData.dialogueProgress[dialogueId] || dialogue.startNodeId;
+            const node = dialogue.nodes.find((item) => item.id === nodeId)
+                || dialogue.nodes.find((item) => item.id === dialogue.startNodeId);
+            this.runtimeSaveData.dialogueProgress[dialogueId] = node.id;
+            this.activeDialogue = {
+                dialogueId,
+                nodeId: node.id,
+                text: node.text,
+                choices: node.choices.map((choice) => ({
+                    id: choice.id,
+                    label: choice.label
+                }))
+            };
+        }
+        this.activeDialogueId = dialogueId;
+        return {
+            handled: true,
+            statusMessage: message
+                || this.activeDialogue?.text
+                || `Dialogue started: ${dialogueId}.`
+        };
+    }
+
+    consumeDialogueChoice(choiceId) {
+        if (!this.activeDialogue || !this.activeDialogueId) {
+            return { handled: false, statusMessage: 'No active dialogue.' };
+        }
+        const dialogue = (this.gameData?.dialogues || []).find((item) => item.id === this.activeDialogueId);
+        if (!dialogue) {
+            return { handled: false, statusMessage: `Dialogue "${this.activeDialogueId}" is missing.` };
+        }
+        const node = dialogue.nodes.find((item) => item.id === this.activeDialogue.nodeId);
+        if (!node) {
+            return { handled: false, statusMessage: `Dialogue node "${this.activeDialogue.nodeId}" is missing.` };
+        }
+        const choice = node.choices.find((item) => item.id === choiceId);
+        if (!choice) {
+            return { handled: false, statusMessage: `Dialogue choice "${choiceId}" is missing.` };
+        }
+        if (choice.actions?.length) {
+            const actionResult = resolveInteractableMessage({
+                name: dialogue.id,
+                message: this.statusMessage,
+                actions: choice.actions
+            }, this.runtimeSaveData, this.getScriptedActionHandlers());
+            if (!actionResult.handled) return actionResult;
+            this.statusMessage = actionResult.statusMessage;
+        }
+        const nextNode = choice.nextNodeId
+            ? dialogue.nodes.find((item) => item.id === choice.nextNodeId)
+            : null;
+        if (nextNode) {
+            this.runtimeSaveData.dialogueProgress[this.activeDialogueId] = nextNode.id;
+            this.activeDialogue = {
+                dialogueId: this.activeDialogueId,
+                nodeId: nextNode.id,
+                text: nextNode.text,
+                choices: nextNode.choices.map((item) => ({
+                    id: item.id,
+                    label: item.label
+                }))
+            };
+            this.statusMessage = nextNode.text;
+            return { handled: true, statusMessage: this.statusMessage };
+        }
+        this.activeDialogue = null;
+        this.activeDialogueId = null;
+        return { handled: true, statusMessage: this.statusMessage };
+    }
+
+    playAudioCue(cueId, message = null, bus = 'sfx', volume = 1) {
+        if (typeof cueId !== 'string' || !cueId.trim()) {
+            return { handled: false, statusMessage: 'Audio cue action is missing cueId.' };
+        }
+        if (!['music', 'sfx'].includes(bus)) {
+            return { handled: false, statusMessage: `Audio cue "${cueId}" has unknown bus "${bus}".` };
+        }
+        const normalizedVolume = Number.isFinite(Number(volume))
+            ? Math.max(0, Math.min(1, Number(volume)))
+            : 1;
+        const settings = this.runtimeSaveData?.settings?.audio || {};
+        const master = settings.master || { volume: 1, muted: false };
+        const channel = settings[bus] || { volume: 1, muted: false };
+        const effectiveVolume = Math.max(0, Math.min(1,
+            normalizedVolume * Number(master.volume ?? 1) * Number(channel.volume ?? 1)));
+        const muted = Boolean(master.muted || channel.muted || effectiveVolume <= 0);
+        const cue = { id: cueId, bus, volume: effectiveVolume, muted };
+        this.requestedAudioCues.push(cue);
+        if (!muted) this.queuedAudioCues.push(cue);
+        return {
+            handled: true,
+            statusMessage: message || `Audio cue queued: ${cueId}.`
+        };
+    }
+
+    consumeAudioCues() {
+        const cues = [...this.queuedAudioCues];
+        this.queuedAudioCues.length = 0;
+        return cues;
+    }
+
+    consumeRequestedAudioCues() {
+        const cues = [...this.requestedAudioCues];
+        this.requestedAudioCues.length = 0;
+        return cues;
+    }
+
+    getScriptedActionHandlers() {
+        return {
+            openDoor: (action) => this.openDoorById(action.doorId),
+            activateSwitch: (action) => this.activateSwitchById(action.switchId),
+            setObjective: (action) =>
+                this.setObjective(action.objectiveId, action.status ?? 'completed', action.message),
+            startDialogue: (action) => this.startDialogue(action.dialogueId, action.message),
+            playAudioCue: (action) => this.playAudioCue(
+                action.cueId,
+                action.message,
+                action.bus || 'sfx',
+                action.volume ?? 1
+            ),
+            changeScene: (action) => {
+                this.transitionTo(action.sceneId, action.entryPointId);
+                return {
+                    handled: true,
+                    statusMessage: action.message || this.statusMessage
+                };
+            }
+        };
     }
 
     addMapMarker(sceneId, marker) {
@@ -344,6 +707,8 @@ export default class Engine {
         this.attackCooldown = 0;
         this.meleeCooldown = 0;
         this.meleeActiveTime = 0;
+        this.cameraShakeTime = 0;
+        this.cameraShakeStrength = 0;
         this.meleeHitEnemies.clear();
         this.projectiles = [];
         this.enemyProjectiles = [];
@@ -352,6 +717,13 @@ export default class Engine {
         this.hasWon = false;
         this.mapVisible = false;
         this.progressionVisible = false;
+        this.settingsMenuVisible = false;
+        this.resumeAfterSettingsMenu = false;
+        this.activeNotifications = [];
+        this.queuedAudioCues = [];
+        this.requestedAudioCues = [];
+        this.activeDialogueId = null;
+        this.activeDialogue = null;
         this.state = 'ready';
         this.statusMessage = this.getMovementInstructions();
         this.lastFrameTime = performance.now();
@@ -464,6 +836,8 @@ export default class Engine {
             return;
         }
 
+        this.cameraShakeTime = Math.max(0, this.cameraShakeTime - deltaTime);
+        if (this.cameraShakeTime === 0) this.cameraShakeStrength = 0;
         this.elapsedTime += deltaTime;
         this.movePlayer(deltaTime);
         this.render();
@@ -900,6 +1274,7 @@ export default class Engine {
             .filter((pickup) => !this.runtimeSaveData.worldFlags[entityFlag('pickup', this.currentSceneId, pickup.id)]
                 && !this.pickups.some((candidate) => candidate.id === pickup.id))
             .forEach((pickup) => this.pickups.push(pickup));
+        this.playAudioCue('enemy.defeat', null, 'sfx', 0.75);
         this.statusMessage = message;
     }
 
@@ -954,6 +1329,27 @@ export default class Engine {
         this.doors.forEach((door) => {
             door.hidden = Boolean(door.hiddenUntilFlag && !flags[door.hiddenUntilFlag]);
         });
+    }
+
+    openDoorById(doorId) {
+        const door = this.doors.find((item) => item.id === doorId);
+        if (!door) return { handled: false, statusMessage: `Door "${doorId}" is missing.` };
+        if (door.hidden) return { handled: false, statusMessage: `${door.name || 'Door'} is hidden.` };
+        if (door.open) {
+            return { handled: true, statusMessage: `${door.name || 'Door'} is already open.` };
+        }
+        door.open = true;
+        door.currentHealth = 0;
+        this.runtimeSaveData.worldFlags[entityFlag('door', this.currentSceneId, door.id)] = true;
+        this.playAudioCue('door.open', null, 'sfx', 0.8);
+        return { handled: true, statusMessage: `${door.name || 'Door'} opened.` };
+    }
+
+    activateSwitchById(switchId) {
+        const relay = this.switches.find((item) => item.id === switchId);
+        if (!relay) return { handled: false, statusMessage: `Switch "${switchId}" is missing.` };
+        const handled = this.activateSwitch(relay);
+        return { handled, statusMessage: this.statusMessage };
     }
 
     activateSwitch(item) {
@@ -1220,7 +1616,11 @@ export default class Engine {
             }
             const interactable = this.findNearbyInteractable(player);
             if (interactable) {
-                const result = resolveInteractableMessage(interactable, this.runtimeSaveData);
+                const result = resolveInteractableMessage(
+                    interactable,
+                    this.runtimeSaveData,
+                    this.getScriptedActionHandlers()
+                );
                 this.statusMessage = result.statusMessage;
                 return result.handled;
             }
@@ -1241,6 +1641,7 @@ export default class Engine {
         this.statusMessage = station.heal
             ? `${station.name || 'Save station'} activated. Progress saved and health restored.`
             : `${station.name || 'Save station'} activated. Progress saved.`;
+        this.playAudioCue('save.activate', null, 'sfx', 0.85);
         try {
             this.saveToStorage();
         } catch (error) {
@@ -1284,6 +1685,8 @@ export default class Engine {
             const flag = item.type === 'worldFlag' ? item.flagId
                 : entityFlag(item.type, this.currentSceneId, item.id);
             this.runtimeSaveData.worldFlags[flag] = true;
+            this.notifyOnce(`collectible:${this.currentSceneId}:${item.id}`,
+                `Discovery: ${item.name || (item.type === 'key' ? 'Key' : 'World item')}.`, 'discovery');
             this.statusMessage = item.type === 'lore'
                 ? `Discovered: ${item.name || 'Lore'}.`
                 : `${item.name || (item.type === 'key' ? 'Key' : 'World item')} acquired.`;
@@ -1351,6 +1754,7 @@ export default class Engine {
             charged,
             burnDuration: missiles ? 1000 : 0,
             slowDuration: charged && !missiles ? 1200 : 0,
+            ruptureDuration: charged && missiles ? 1200 : 0,
             stunDuration: charged ? 700 : 0,
             areaRadius: charged ? 64 : 0,
             lifetime: 1100
@@ -1439,6 +1843,19 @@ export default class Engine {
                     this.addDamageIndicator(enemy, 1, '#ffab6b');
                     if (enemy.health <= 0) {
                         this.defeatEnemy(enemy, `${enemy.name || 'Enemy'} defeated by burn.`);
+                        return;
+                    }
+                }
+            }
+            if (enemy.ruptureTime > 0) {
+                enemy.ruptureTime = Math.max(0, enemy.ruptureTime - seconds * 1000);
+                enemy.ruptureTickRemaining -= seconds * 1000;
+                if (enemy.ruptureTickRemaining <= 0 && enemy.ruptureTime > 0) {
+                    enemy.ruptureTickRemaining = 300;
+                    enemy.health -= 1;
+                    this.addDamageIndicator(enemy, 1, '#ff9ff1');
+                    if (enemy.health <= 0) {
+                        this.defeatEnemy(enemy, `${enemy.name || 'Enemy'} defeated by rupture.`);
                         return;
                     }
                 }
@@ -1734,6 +2151,7 @@ export default class Engine {
             }
             if (upgrade.abilityId === 'missiles') this.runtimeSaveData.selectedWeapon = 'missiles';
             this.syncControllerAbilities();
+            this.notifyOnce(`ability:${upgrade.abilityId}`, `Objective updated: ${upgrade.name || upgrade.abilityId} acquired.`, 'objective');
             if (upgrade.abilityId === 'doubleJump') {
                 this.statusMessage = `${upgrade.name || 'Double Jump'} acquired! Jump again in midair.`;
             } else if (upgrade.abilityId === 'missiles') {
@@ -1743,6 +2161,7 @@ export default class Engine {
             } else {
                 this.statusMessage = `${upgrade.name || upgrade.abilityId} acquired!`;
             }
+            this.playAudioCue('upgrade.acquire', null, 'sfx', 0.9);
             return false;
         });
     }
@@ -1761,12 +2180,20 @@ export default class Engine {
 
     takeDamage(amount = 1, sourceX = null) {
         if (this.invulnerabilityTime > 0 || this.health <= 0) return false;
-        const damage = Math.max(1, Math.floor(Number(amount) || 1));
+        const difficulty = this.runtimeSaveData?.settings?.gameplay?.difficulty || 'normal';
+        const multiplier = { easy: 0.75, normal: 1, hard: 1.5 }[difficulty] || 1;
+        const damage = Math.max(1, Math.round((Number(amount) || 1) * multiplier));
         this.health = Math.max(0, this.health - damage);
+        this.playAudioCue('player.hurt', null, 'sfx', 0.9);
         this.addDamageIndicator({
             x: this.playerPosition.x + this.gameData.player.size / 2,
             y: this.playerPosition.y
         }, damage, '#ff9292');
+        if (!this.runtimeSaveData?.settings?.accessibility?.reducedMotion
+            && this.runtimeSaveData?.settings?.accessibility?.screenShake) {
+            this.cameraShakeTime = 140;
+            this.cameraShakeStrength = Math.max(2, Math.min(8, damage * 2));
+        }
         this.invulnerabilityTime = ENEMY_INVULNERABILITY;
         const direction = sourceX === null
             ? -(this.controller.facing === 'left' ? -1 : 1)
@@ -1792,7 +2219,10 @@ export default class Engine {
                 .entryPoints.find((entry) => entry.id === this.currentEntryPointId));
             this.render();
         } else {
-            this.statusMessage = `Ouch! ${this.health}/${this.maxHealth} HP. Find a heart pickup.`;
+            this.statusMessage = this.localizeText('status.playerHurt', {
+                health: this.health,
+                maxHealth: this.maxHealth
+            }, `Ouch! ${this.health}/${this.maxHealth} HP. Find a heart pickup.`);
         }
         return true;
     }
@@ -1899,12 +2329,20 @@ export default class Engine {
             height: player.size
         };
         const cameraLock = this.cameraLocks?.find((lock) => overlaps(playerBounds, lock));
-        if (cameraLock) return { x: cameraLock.cameraX, y: cameraLock.cameraY };
-        return {
+        const baseOffset = cameraLock
+            ? { x: cameraLock.cameraX, y: cameraLock.cameraY }
+            : {
             x: Math.max(0, Math.min(viewport.width - view.width,
                 this.playerPosition.x + player.size / 2 - view.width / 2)),
             y: Math.max(0, Math.min(viewport.height - view.height,
                 this.playerPosition.y + player.size / 2 - view.height / 2))
+        };
+        if (this.cameraShakeTime <= 0 || this.cameraShakeStrength <= 0) return baseOffset;
+        const shakeX = (Math.random() * 2 - 1) * this.cameraShakeStrength;
+        const shakeY = (Math.random() * 2 - 1) * this.cameraShakeStrength;
+        return {
+            x: Math.max(0, Math.min(viewport.width - view.width, baseOffset.x + shakeX)),
+            y: Math.max(0, Math.min(viewport.height - view.height, baseOffset.y + shakeY))
         };
     }
 
@@ -2050,6 +2488,10 @@ export default class Engine {
             }
             if (enemy.burnTime > 0) {
                 context.strokeStyle = '#ff9b59';
+                context.lineWidth = 2;
+                context.strokeRect(enemy.x - 2, enemy.y - 2, enemy.width + 4, enemy.height + 4);
+            } else if (enemy.ruptureTime > 0) {
+                context.strokeStyle = '#ff9ff1';
                 context.lineWidth = 2;
                 context.strokeRect(enemy.x - 2, enemy.y - 2, enemy.width + 4, enemy.height + 4);
             } else if (enemy.slowTime > 0) {
@@ -2258,8 +2700,9 @@ export default class Engine {
                 context.fillRect(zone.x, zone.y, zone.width, zone.height);
             }
         });
+        const accessibility = this.getAccessibilitySnapshot();
         if (this.activeZones.some((zone) => zone.type === 'darkness')
-            && !this.runtimeSaveData?.settings?.accessibility?.reducedMotion
+            && accessibility.useAnimatedDarkness
             && context.createRadialGradient) {
             context.setTransform(1, 0, 0, 1, 0, 0);
             const lightX = this.playerPosition.x - this.cameraX + player.size / 2;
@@ -2272,7 +2715,7 @@ export default class Engine {
             context.setTransform(1, 0, 0, 1, -this.cameraX, -this.cameraY);
         }
 
-        const blinking = !this.runtimeSaveData?.settings?.accessibility?.reduceFlashes
+        const blinking = accessibility.useInvulnerabilityBlink
             && this.invulnerabilityTime > 0 && Math.floor(this.invulnerabilityTime / 70) % 2 === 0;
         if (!blinking) {
             const facingRight = this.controller.facing !== 'left';
@@ -2311,8 +2754,8 @@ export default class Engine {
         }
 
         context.setTransform(1, 0, 0, 1, 0, 0);
-        const highContrast = Boolean(this.runtimeSaveData?.settings?.accessibility?.highContrast);
-        context.fillStyle = highContrast ? '#000000' : 'rgba(8, 17, 28, 0.92)';
+        const highContrast = Boolean(accessibility.highContrast);
+        context.fillStyle = accessibility.palette.hudTopBackground;
         context.fillRect(0, 0, view.width, 58);
         context.fillStyle = highContrast ? '#ffffff' : '#d7e9ec';
         context.font = 'bold 15px monospace';
@@ -2361,9 +2804,9 @@ export default class Engine {
             context.fillText('LOW GRAVITY', view.width - 115, 74);
         }
 
-        context.fillStyle = highContrast ? '#000000' : 'rgba(8, 17, 28, 0.82)';
+        context.fillStyle = accessibility.palette.hudBottomBackground;
         context.fillRect(0, view.height - 25, view.width, 25);
-        context.fillStyle = highContrast ? '#ffffff'
+        context.fillStyle = highContrast ? accessibility.palette.hudBottomText
             : this.statusMessage.startsWith('Ouch') ? '#ffae9f' : '#a9c5c6';
         context.font = '11px monospace';
         context.fillText(this.statusMessage, 14, view.height - 9);

@@ -7,12 +7,25 @@ const VALID_DIRECTIONS = new Set(['up', 'down', 'left', 'right']);
 const DEFAULT_ACCESSIBILITY_SETTINGS = Object.freeze({
   reducedMotion: false,
   reduceFlashes: false,
-  highContrast: false
+  highContrast: false,
+  screenShake: true
 });
 const DEFAULT_AIM_ASSIST_SETTINGS = Object.freeze({
   enabled: false,
   angleDegrees: 18,
   range: 320
+});
+const DEFAULT_GAMEPLAY_SETTINGS = Object.freeze({
+  difficulty: 'normal'
+});
+const DEFAULT_LOCALIZATION_SETTINGS = Object.freeze({
+  locale: 'en',
+  fallbackLocale: 'en'
+});
+const DEFAULT_AUDIO_SETTINGS = Object.freeze({
+  master: { volume: 1, muted: false },
+  music: { volume: 0.8, muted: false },
+  sfx: { volume: 0.9, muted: false }
 });
 
 function isObject(value) {
@@ -222,6 +235,48 @@ export function validateProjectData(data) {
       }
     });
   });
+  data.scenes.forEach((scene, sceneIndex) => {
+    const interactables = scene?.level?.entities?.interactables;
+    if (!Array.isArray(interactables)) return;
+    interactables.forEach((interactable, interactableIndex) => {
+      if (!Array.isArray(interactable?.actions)) return;
+      interactable.actions.forEach((action, actionIndex) => {
+        if (!isObject(action) || action.type !== 'changeScene') return;
+        const targetScene = data.scenes.find((candidate) => candidate?.id === action.sceneId);
+        if (!targetScene) {
+          errors.push(`scenes[${sceneIndex}].level.entities.interactables[${interactableIndex}].actions[${actionIndex}] targets a scene that does not exist.`);
+          return;
+        }
+        if (!targetScene.entryPoints?.some((entryPoint) => entryPoint.id === action.entryPointId)) {
+          errors.push(`scenes[${sceneIndex}].level.entities.interactables[${interactableIndex}].actions[${actionIndex}] targets an entry point that does not exist.`);
+        }
+      });
+    });
+  });
+  data.scenes.forEach((scene, sceneIndex) => {
+    const dialogues = scene?.level?.dialogues;
+    if (!Array.isArray(dialogues)) return;
+    dialogues.forEach((dialogue, dialogueIndex) => {
+      if (!Array.isArray(dialogue?.nodes)) return;
+      dialogue.nodes.forEach((node, nodeIndex) => {
+        if (!Array.isArray(node?.choices)) return;
+        node.choices.forEach((choice, choiceIndex) => {
+          if (!Array.isArray(choice?.actions)) return;
+          choice.actions.forEach((action, actionIndex) => {
+            if (!isObject(action) || action.type !== 'changeScene') return;
+            const targetScene = data.scenes.find((candidate) => candidate?.id === action.sceneId);
+            if (!targetScene) {
+              errors.push(`scenes[${sceneIndex}].level.dialogues[${dialogueIndex}].nodes[${nodeIndex}].choices[${choiceIndex}].actions[${actionIndex}] targets a scene that does not exist.`);
+              return;
+            }
+            if (!targetScene.entryPoints?.some((entryPoint) => entryPoint.id === action.entryPointId)) {
+              errors.push(`scenes[${sceneIndex}].level.dialogues[${dialogueIndex}].nodes[${nodeIndex}].choices[${choiceIndex}].actions[${actionIndex}] targets an entry point that does not exist.`);
+            }
+          });
+        });
+      });
+    });
+  });
   return errors;
 }
 
@@ -314,12 +369,21 @@ export function createRuntimeSaveData(projectData) {
       checkpointId: null,
       playerPosition: { x: startScene.entryPoints[0].x, y: startScene.entryPoints[0].y }
     },
+    notifications: {
+      seen: {},
+      dismissed: {}
+    },
+    objectives: {},
+    dialogueProgress: {},
     worldFlags: {},
     sceneFlags: {},
     settings: {
       keyBindings: { ...DEFAULT_KEY_BINDINGS },
       accessibility: { ...DEFAULT_ACCESSIBILITY_SETTINGS },
-      aimAssist: { ...DEFAULT_AIM_ASSIST_SETTINGS }
+      aimAssist: { ...DEFAULT_AIM_ASSIST_SETTINGS },
+      gameplay: { ...DEFAULT_GAMEPLAY_SETTINGS },
+      audio: structuredClone(DEFAULT_AUDIO_SETTINGS),
+      localization: { ...DEFAULT_LOCALIZATION_SETTINGS }
     }
   };
 }
@@ -357,6 +421,37 @@ export function normalizeRuntimeSaveData(saveData, projectData) {
   if (!isObject(saveData.worldFlags) || !isObject(saveData.sceneFlags)) {
     throw new Error('Save flags must be objects.');
   }
+  if (saveData.dialogueProgress !== undefined
+    && (!isObject(saveData.dialogueProgress)
+      || Object.values(saveData.dialogueProgress)
+        .some((value) => typeof value !== 'string' || !value.trim()))) {
+    throw new Error('Save dialogueProgress must be an object with non-empty node IDs.');
+  }
+  const dialogueNodes = new Map();
+  project.scenes.forEach((projectScene) => {
+    (projectScene.level.dialogues || []).forEach((dialogue) => {
+      dialogueNodes.set(dialogue.id, new Set(dialogue.nodes.map((node) => node.id)));
+    });
+  });
+  Object.entries(saveData.dialogueProgress || {}).forEach(([dialogueId, nodeId]) => {
+    const nodes = dialogueNodes.get(dialogueId);
+    if (!nodes) throw new Error(`Save dialogueProgress references unknown dialogue "${dialogueId}".`);
+    if (!nodes.has(nodeId)) {
+      throw new Error(`Save dialogueProgress node "${nodeId}" does not exist for dialogue "${dialogueId}".`);
+    }
+  });
+  if (saveData.objectives !== undefined
+    && (!isObject(saveData.objectives)
+      || Object.values(saveData.objectives)
+        .some((status) => !['active', 'completed'].includes(status)))) {
+    throw new Error('Save objectives must be an object with active/completed statuses.');
+  }
+  if (saveData.notifications !== undefined
+    && (!isObject(saveData.notifications)
+      || !isObject(saveData.notifications.seen ?? {})
+      || !isObject(saveData.notifications.dismissed ?? {}))) {
+    throw new Error('Save notifications must include seen and dismissed objects.');
+  }
   const maxHealth = Number(saveData.maxHealth ?? scene.level.player.maxHealth ?? 5);
   const health = Number(saveData.health ?? maxHealth);
   if (!Number.isFinite(maxHealth) || maxHealth <= 0 || !Number.isFinite(health) || health < 0 || health > maxHealth) {
@@ -383,8 +478,11 @@ export function normalizeRuntimeSaveData(saveData, projectData) {
   if (!isObject(settings)
     || (settings.keyBindings !== undefined && !isObject(settings.keyBindings))
     || (settings.accessibility !== undefined && !isObject(settings.accessibility))
-    || (settings.aimAssist !== undefined && !isObject(settings.aimAssist))) {
-    throw new Error('Save settings, keyBindings, accessibility, and aimAssist must be objects.');
+    || (settings.aimAssist !== undefined && !isObject(settings.aimAssist))
+    || (settings.gameplay !== undefined && !isObject(settings.gameplay))
+    || (settings.audio !== undefined && !isObject(settings.audio))
+    || (settings.localization !== undefined && !isObject(settings.localization))) {
+    throw new Error('Save settings, keyBindings, accessibility, aimAssist, gameplay, audio, and localization must be objects.');
   }
   const keyBindings = normalizeKeyBindings(settings.keyBindings);
   const accessibility = { ...DEFAULT_ACCESSIBILITY_SETTINGS };
@@ -411,6 +509,54 @@ export function normalizeRuntimeSaveData(saveData, projectData) {
   });
   aimAssist.angleDegrees = Number(aimAssist.angleDegrees);
   aimAssist.range = Number(aimAssist.range);
+  const gameplay = { ...DEFAULT_GAMEPLAY_SETTINGS, ...(settings.gameplay || {}) };
+  if (!['easy', 'normal', 'hard'].includes(gameplay.difficulty)) {
+    throw new Error('Gameplay difficulty must be easy, normal, or hard.');
+  }
+  Object.keys(settings.gameplay || {}).forEach((option) => {
+    if (!Object.hasOwn(DEFAULT_GAMEPLAY_SETTINGS, option)) {
+      throw new Error(`Unknown gameplay setting "${option}".`);
+    }
+  });
+  const audio = structuredClone(DEFAULT_AUDIO_SETTINGS);
+  const inputAudio = settings.audio || {};
+  Object.entries(inputAudio).forEach(([bus, config]) => {
+    if (!Object.hasOwn(DEFAULT_AUDIO_SETTINGS, bus)) {
+      throw new Error(`Unknown audio bus "${bus}".`);
+    }
+    if (!isObject(config)) {
+      throw new Error(`Audio bus "${bus}" must be an object.`);
+    }
+    Object.entries(config).forEach(([field, value]) => {
+      if (!['volume', 'muted'].includes(field)) {
+        throw new Error(`Unknown audio setting "${bus}.${field}".`);
+      }
+      if (field === 'volume') {
+        if (!Number.isFinite(Number(value)) || Number(value) < 0 || Number(value) > 1) {
+          throw new Error(`Audio bus "${bus}" volume must be between 0 and 1.`);
+        }
+        audio[bus].volume = Number(value);
+      }
+      if (field === 'muted') {
+        if (typeof value !== 'boolean') {
+          throw new Error(`Audio bus "${bus}" muted must be a boolean.`);
+        }
+        audio[bus].muted = value;
+      }
+    });
+  });
+  const localization = { ...DEFAULT_LOCALIZATION_SETTINGS, ...(settings.localization || {}) };
+  if (typeof localization.locale !== 'string' || !localization.locale.trim()
+    || typeof localization.fallbackLocale !== 'string' || !localization.fallbackLocale.trim()) {
+    throw new Error('Localization locale and fallbackLocale must be non-empty strings.');
+  }
+  Object.keys(settings.localization || {}).forEach((option) => {
+    if (!Object.hasOwn(DEFAULT_LOCALIZATION_SETTINGS, option)) {
+      throw new Error(`Unknown localization setting "${option}".`);
+    }
+  });
+  localization.locale = localization.locale.trim();
+  localization.fallbackLocale = localization.fallbackLocale.trim();
 
   const sceneStates = {};
   Object.entries(saveData.sceneStates || {}).forEach(([sceneId, state]) => {
@@ -484,6 +630,10 @@ export function normalizeRuntimeSaveData(saveData, projectData) {
     && !checkpointScene.level.entities.checkpoints.some((item) => item.id === checkpoint.checkpointId)) {
     throw new Error('Save checkpoint references an unknown checkpoint.');
   }
+  const notifications = {
+    seen: { ...(saveData.notifications?.seen || {}) },
+    dismissed: { ...(saveData.notifications?.dismissed || {}) }
+  };
 
   return {
     saveVersion: SAVE_VERSION,
@@ -507,8 +657,11 @@ export function normalizeRuntimeSaveData(saveData, projectData) {
         y: Number(checkpoint.playerPosition.y)
       }
     },
+    notifications,
+    objectives: { ...(saveData.objectives || {}) },
+    dialogueProgress: { ...(saveData.dialogueProgress || {}) },
     worldFlags: { ...saveData.worldFlags },
     sceneFlags: { ...saveData.sceneFlags },
-    settings: { keyBindings, accessibility, aimAssist }
+    settings: { keyBindings, accessibility, aimAssist, gameplay, audio, localization }
   };
 }

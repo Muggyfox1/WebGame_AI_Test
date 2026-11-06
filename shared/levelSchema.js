@@ -40,6 +40,91 @@ function numberOr(value, fallback) {
   return Number(value);
 }
 
+function validateScriptedAction(action, actionPrefix, errors) {
+  if (!action || typeof action !== 'object' || Array.isArray(action)) {
+    errors.push(`${actionPrefix} must be an object.`);
+    return;
+  }
+  if (action.type === 'setWorldFlag') {
+    if (typeof action.flagId !== 'string' || !action.flagId.trim()) {
+      errors.push(`${actionPrefix}.flagId must be a non-empty world flag ID.`);
+    }
+    if (action.value !== undefined && typeof action.value !== 'boolean') {
+      errors.push(`${actionPrefix}.value must be a boolean.`);
+    }
+    return;
+  }
+  if (action.type === 'showMessage') {
+    if (typeof action.message !== 'string' || !action.message.trim()) {
+      errors.push(`${actionPrefix}.message must be a non-empty string.`);
+    }
+    return;
+  }
+  if (action.type === 'openDoor') {
+    if (typeof action.doorId !== 'string' || !action.doorId.trim()) {
+      errors.push(`${actionPrefix}.doorId must be a non-empty door ID.`);
+    }
+    return;
+  }
+  if (action.type === 'activateSwitch') {
+    if (typeof action.switchId !== 'string' || !action.switchId.trim()) {
+      errors.push(`${actionPrefix}.switchId must be a non-empty switch ID.`);
+    }
+    return;
+  }
+  if (action.type === 'changeScene') {
+    if (typeof action.sceneId !== 'string' || !action.sceneId.trim()) {
+      errors.push(`${actionPrefix}.sceneId must be a non-empty scene ID.`);
+    }
+    if (typeof action.entryPointId !== 'string' || !action.entryPointId.trim()) {
+      errors.push(`${actionPrefix}.entryPointId must be a non-empty entry point ID.`);
+    }
+    if (action.message !== undefined && (typeof action.message !== 'string' || !action.message.trim())) {
+      errors.push(`${actionPrefix}.message must be a non-empty string when provided.`);
+    }
+    return;
+  }
+  if (action.type === 'setObjective') {
+    if (typeof action.objectiveId !== 'string' || !action.objectiveId.trim()) {
+      errors.push(`${actionPrefix}.objectiveId must be a non-empty objective ID.`);
+    }
+    if (action.status !== undefined && !['active', 'completed'].includes(action.status)) {
+      errors.push(`${actionPrefix}.status must be active or completed.`);
+    }
+    if (action.message !== undefined && (typeof action.message !== 'string' || !action.message.trim())) {
+      errors.push(`${actionPrefix}.message must be a non-empty string when provided.`);
+    }
+    return;
+  }
+  if (action.type === 'startDialogue') {
+    if (typeof action.dialogueId !== 'string' || !action.dialogueId.trim()) {
+      errors.push(`${actionPrefix}.dialogueId must be a non-empty dialogue ID.`);
+    }
+    if (action.message !== undefined && (typeof action.message !== 'string' || !action.message.trim())) {
+      errors.push(`${actionPrefix}.message must be a non-empty string when provided.`);
+    }
+    return;
+  }
+  if (action.type === 'playAudioCue') {
+    if (typeof action.cueId !== 'string' || !action.cueId.trim()) {
+      errors.push(`${actionPrefix}.cueId must be a non-empty cue ID.`);
+    }
+    if (action.bus !== undefined && !['music', 'sfx'].includes(action.bus)) {
+      errors.push(`${actionPrefix}.bus must be music or sfx when provided.`);
+    }
+    if (action.volume !== undefined
+      && (!Number.isFinite(Number(action.volume))
+        || Number(action.volume) < 0 || Number(action.volume) > 1)) {
+      errors.push(`${actionPrefix}.volume must be between zero and one when provided.`);
+    }
+    if (action.message !== undefined && (typeof action.message !== 'string' || !action.message.trim())) {
+      errors.push(`${actionPrefix}.message must be a non-empty string when provided.`);
+    }
+    return;
+  }
+  errors.push(`${actionPrefix}.type must be setWorldFlag, showMessage, openDoor, activateSwitch, changeScene, setObjective, startDialogue, or playAudioCue.`);
+}
+
 export function validateLevelData(data) {
   const errors = [];
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
@@ -366,22 +451,7 @@ export function validateLevelData(data) {
           } else {
             (entity.actions || []).forEach((action, actionIndex) => {
               const actionPrefix = `${prefix}.actions[${actionIndex}]`;
-              if (!action || typeof action !== 'object' || Array.isArray(action)) {
-                errors.push(`${actionPrefix} must be an object.`);
-              } else if (action.type === 'setWorldFlag') {
-                if (typeof action.flagId !== 'string' || !action.flagId.trim()) {
-                  errors.push(`${actionPrefix}.flagId must be a non-empty world flag ID.`);
-                }
-                if (action.value !== undefined && typeof action.value !== 'boolean') {
-                  errors.push(`${actionPrefix}.value must be a boolean.`);
-                }
-              } else if (action.type === 'showMessage') {
-                if (typeof action.message !== 'string' || !action.message.trim()) {
-                  errors.push(`${actionPrefix}.message must be a non-empty string.`);
-                }
-              } else {
-                errors.push(`${actionPrefix}.type must be setWorldFlag or showMessage.`);
-              }
+              validateScriptedAction(action, actionPrefix, errors);
             });
           }
           if (entity.hints !== undefined && !Array.isArray(entity.hints)) {
@@ -552,6 +622,16 @@ export function validateLevelData(data) {
       }
     });
     const switches = new Map((entities.switches || []).filter((entity) => entity?.id).map((item) => [item.id, item]));
+    (entities.interactables || []).forEach((interactable, index) => {
+      (interactable.actions || []).forEach((action, actionIndex) => {
+        if (action.type === 'openDoor' && !doors.has(action.doorId)) {
+          errors.push(`entities.interactables[${index}].actions[${actionIndex}].doorId must reference a door in this room.`);
+        }
+        if (action.type === 'activateSwitch' && !switches.has(action.switchId)) {
+          errors.push(`entities.interactables[${index}].actions[${actionIndex}].switchId must reference a switch in this room.`);
+        }
+      });
+    });
     (entities.bosses || []).forEach((boss, index) => {
       if (!boss?.shortcutDoorId) return;
       const shortcut = doors.get(boss.shortcutDoorId);
@@ -601,6 +681,93 @@ export function validateLevelData(data) {
           errors.push(`entities.doors[${index}].requiresSwitchId must reference the final switch in its sequence.`);
         }
       }
+    });
+  }
+
+  if (data.dialogues !== undefined && !Array.isArray(data.dialogues)) {
+    errors.push('dialogues must be an array.');
+  } else {
+    const dialogueIds = new Set();
+    (data.dialogues || []).forEach((dialogue, dialogueIndex) => {
+      const dialoguePrefix = `dialogues[${dialogueIndex}]`;
+      if (!dialogue || typeof dialogue !== 'object' || Array.isArray(dialogue)) {
+        errors.push(`${dialoguePrefix} must be an object.`);
+        return;
+      }
+      if (typeof dialogue.id !== 'string' || !dialogue.id.trim()) {
+        errors.push(`${dialoguePrefix}.id must be a non-empty string.`);
+      } else if (dialogueIds.has(dialogue.id)) {
+        errors.push(`${dialoguePrefix}.id must be unique.`);
+      } else {
+        dialogueIds.add(dialogue.id);
+      }
+      if (!Array.isArray(dialogue.nodes) || dialogue.nodes.length === 0) {
+        errors.push(`${dialoguePrefix}.nodes must be a non-empty array.`);
+        return;
+      }
+      const nodeIds = new Set();
+      dialogue.nodes.forEach((node, nodeIndex) => {
+        const nodePrefix = `${dialoguePrefix}.nodes[${nodeIndex}]`;
+        if (!node || typeof node !== 'object' || Array.isArray(node)) {
+          errors.push(`${nodePrefix} must be an object.`);
+          return;
+        }
+        if (typeof node.id !== 'string' || !node.id.trim()) {
+          errors.push(`${nodePrefix}.id must be a non-empty string.`);
+        } else if (nodeIds.has(node.id)) {
+          errors.push(`${nodePrefix}.id must be unique within the dialogue.`);
+        } else {
+          nodeIds.add(node.id);
+        }
+        if (typeof node.text !== 'string' || !node.text.trim()) {
+          errors.push(`${nodePrefix}.text must be a non-empty string.`);
+        }
+        if (!Array.isArray(node.choices) || node.choices.length === 0) {
+          errors.push(`${nodePrefix}.choices must be a non-empty array.`);
+          return;
+        }
+        const choiceIds = new Set();
+        node.choices.forEach((choice, choiceIndex) => {
+          const choicePrefix = `${nodePrefix}.choices[${choiceIndex}]`;
+          if (!choice || typeof choice !== 'object' || Array.isArray(choice)) {
+            errors.push(`${choicePrefix} must be an object.`);
+            return;
+          }
+          if (typeof choice.id !== 'string' || !choice.id.trim()) {
+            errors.push(`${choicePrefix}.id must be a non-empty string.`);
+          } else if (choiceIds.has(choice.id)) {
+            errors.push(`${choicePrefix}.id must be unique within its node.`);
+          } else {
+            choiceIds.add(choice.id);
+          }
+          if (typeof choice.label !== 'string' || !choice.label.trim()) {
+            errors.push(`${choicePrefix}.label must be a non-empty string.`);
+          }
+          if (choice.nextNodeId !== undefined
+            && (typeof choice.nextNodeId !== 'string' || !choice.nextNodeId.trim())) {
+            errors.push(`${choicePrefix}.nextNodeId must be a non-empty node ID when provided.`);
+          }
+          if (choice.actions !== undefined && !Array.isArray(choice.actions)) {
+            errors.push(`${choicePrefix}.actions must be an array when provided.`);
+          } else {
+            (choice.actions || []).forEach((action, actionIndex) => {
+              validateScriptedAction(action, `${choicePrefix}.actions[${actionIndex}]`, errors);
+            });
+          }
+        });
+      });
+      if (typeof dialogue.startNodeId !== 'string' || !dialogue.startNodeId.trim()) {
+        errors.push(`${dialoguePrefix}.startNodeId must be a non-empty node ID.`);
+      } else if (!nodeIds.has(dialogue.startNodeId)) {
+        errors.push(`${dialoguePrefix}.startNodeId must reference a dialogue node.`);
+      }
+      dialogue.nodes.forEach((node, nodeIndex) => {
+        node.choices?.forEach((choice, choiceIndex) => {
+          if (choice?.nextNodeId && !nodeIds.has(choice.nextNodeId)) {
+            errors.push(`${dialoguePrefix}.nodes[${nodeIndex}].choices[${choiceIndex}].nextNodeId must reference a dialogue node.`);
+          }
+        });
+      });
     });
   }
 
@@ -848,7 +1015,17 @@ export function normalizeLevelData(data) {
     palette: {
       ...DEFAULT_LEVEL.palette,
       ...palette
-    }
+    },
+    dialogues: (data.dialogues || []).map((dialogue) => ({
+      ...dialogue,
+      nodes: dialogue.nodes.map((node) => ({
+        ...node,
+        choices: node.choices.map((choice) => ({
+          ...choice,
+          actions: (choice.actions || []).map((action) => ({ ...action }))
+        }))
+      }))
+    }))
   };
 
   if (data.camera) {

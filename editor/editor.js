@@ -1,6 +1,6 @@
 import { getSampleProjectData } from '../shared/sampleGameData.js';
 import { normalizeLevelData } from '../shared/levelSchema.js';
-import { normalizeProjectData, validateProjectData } from '../shared/projectSchema.js';
+import { createRuntimeSaveData, normalizeProjectData, validateProjectData } from '../shared/projectSchema.js';
 import { applyObjectProperties } from './objectProperties.js';
 import {
   ENTITY_COLLECTION_BY_TYPE,
@@ -72,6 +72,7 @@ export default class Editor {
     document.getElementById('undo-button')?.addEventListener('click', () => this.undo());
     document.getElementById('redo-button')?.addEventListener('click', () => this.redo());
     document.getElementById('playtest-button')?.addEventListener('click', () => this.playtest());
+    document.getElementById('playtest-spawn-mode')?.addEventListener('change', () => this.populatePlaytestControls());
     document.getElementById('scene-selector')?.addEventListener('change', (event) => this.switchScene(event.target.value));
     document.getElementById('start-scene-selector')?.addEventListener('change', (event) => this.setStartScene(event.target.value));
     document.getElementById('create-scene-button')?.addEventListener('click', () => this.createScene());
@@ -430,6 +431,7 @@ export default class Editor {
     this.syncActiveSceneToProject();
     this.populateForm(level);
     this.populateSceneSelector();
+    this.populatePlaytestControls();
     this.resetHistory();
     this.renderCurrentLevel();
     this.renderPropertyInspector();
@@ -450,6 +452,26 @@ export default class Editor {
     if (nameInput) nameInput.value = scene?.name || '';
     this.populateEntryPointControls();
     this.populateTransitionControls();
+    this.populatePlaytestControls();
+  }
+
+  populatePlaytestControls() {
+    const mode = document.getElementById('playtest-spawn-mode');
+    const checkpointWrapper = document.getElementById('playtest-checkpoint-wrapper');
+    const checkpointSelect = document.getElementById('playtest-checkpoint');
+    if (!mode || !checkpointWrapper || !checkpointSelect) return;
+    const checkpoints = this.currentLevel?.entities?.checkpoints || [];
+    const selectedCheckpoint = this.selectedObject?.type === 'checkpoint'
+      ? checkpoints[this.selectedObject.index]
+      : null;
+    this.populateSelect(
+      checkpointSelect,
+      checkpoints.map((checkpoint) => [checkpoint.id, checkpoint.name || checkpoint.id]),
+      selectedCheckpoint?.id || checkpointSelect.value
+    );
+    const checkpointMode = mode.value === 'checkpoint';
+    checkpointWrapper.hidden = !checkpointMode;
+    checkpointSelect.disabled = checkpoints.length === 0;
   }
 
   populateSelect(select, options, value) {
@@ -1286,6 +1308,7 @@ export default class Editor {
 
   finishEdit(message) {
     this.renderCurrentLevel();
+    this.populatePlaytestControls();
     this.persistLevel();
     this.showStatus(message);
   }
@@ -1464,6 +1487,8 @@ export default class Editor {
       document.getElementById('interactable-type').value = selected.type;
       document.getElementById('interactable-message').value = selected.message;
       document.getElementById('interactable-range').value = selected.interactionRange;
+      document.getElementById('interactable-actions').value = JSON.stringify(selected.actions || [], null, 2);
+      document.getElementById('interactable-hints').value = JSON.stringify(selected.hints || [], null, 2);
     } else if (type === 'hazard') {
       document.getElementById('hazard-type').value = selected.type;
       document.getElementById('hazard-damage').value = selected.damage;
@@ -1479,6 +1504,7 @@ export default class Editor {
       door: '#d99b69'
     };
     if (!selected.color) document.getElementById('property-color').value = defaultColors[type] || '#ffffff';
+    this.populatePlaytestControls();
   }
 
   populateDoorEntrySelector(sceneId, selectedEntryPointId) {
@@ -1528,6 +1554,8 @@ export default class Editor {
       values.type = document.getElementById('interactable-type').value;
       values.message = document.getElementById('interactable-message').value;
       values.interactionRange = document.getElementById('interactable-range').value;
+      values.actionsJson = document.getElementById('interactable-actions').value;
+      values.hintsJson = document.getElementById('interactable-hints').value;
     } else if (selectedType === 'hazard') {
       values.type = document.getElementById('hazard-type').value;
       values.damage = document.getElementById('hazard-damage').value;
@@ -1579,6 +1607,40 @@ export default class Editor {
     return project;
   }
 
+  getPlaytestSpawnOptions(overrides = null) {
+    if (overrides) return overrides;
+    return {
+      spawnMode: document.getElementById('playtest-spawn-mode')?.value || 'entry-point',
+      checkpointId: document.getElementById('playtest-checkpoint')?.value || null
+    };
+  }
+
+  getPlaytestRuntimeSaveData(projectData, options = null) {
+    const playtestOptions = this.getPlaytestSpawnOptions(options);
+    if (playtestOptions.spawnMode !== 'checkpoint') return null;
+    const scene = projectData.scenes.find((candidate) => candidate.id === this.currentSceneId);
+    const checkpoint = scene?.level?.entities?.checkpoints?.find((item) => item.id === playtestOptions.checkpointId);
+    if (!scene || !checkpoint) throw new Error('Choose a checkpoint for checkpoint playtests.');
+    const runtimeSaveData = createRuntimeSaveData(projectData);
+    runtimeSaveData.currentSceneId = scene.id;
+    runtimeSaveData.entryPointId = this.currentEntryPointId;
+    runtimeSaveData.playerPosition = { x: checkpoint.x, y: checkpoint.y };
+    runtimeSaveData.checkpoint = {
+      sceneId: scene.id,
+      entryPointId: this.currentEntryPointId,
+      checkpointId: checkpoint.id,
+      playerPosition: { x: checkpoint.x, y: checkpoint.y }
+    };
+    if (!runtimeSaveData.visitedScenes.includes(scene.id)) runtimeSaveData.visitedScenes.push(scene.id);
+    return runtimeSaveData;
+  }
+
+  getPlaytestPayload(options = null) {
+    const projectData = this.getPlaytestProjectData();
+    const runtimeSaveData = this.getPlaytestRuntimeSaveData(projectData, options);
+    return runtimeSaveData ? { projectData, runtimeSaveData } : { projectData };
+  }
+
   persistLevel() {
     if (!this.currentLevel) return;
     try {
@@ -1626,7 +1688,7 @@ export default class Editor {
   playtest() {
     if (!this.currentLevel) return;
     try {
-      window.localStorage.setItem(PLAYTEST_KEY, JSON.stringify(this.getPlaytestProjectData()));
+      window.localStorage.setItem(PLAYTEST_KEY, JSON.stringify(this.getPlaytestPayload()));
       window.open('../engine/index.html?playtest=1', '_blank', 'noopener');
       this.showStatus('Opened a playtest in a new tab.');
     } catch (error) {

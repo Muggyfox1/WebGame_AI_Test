@@ -60,7 +60,7 @@ The current vertical slice has platformer movement, buffered jumps, coyote time,
 - [x] **Enemy variants and drops.** Test: enemy behaviors respect movement bounds, authored health drops collect once, and defeated enemies/drops remain resolved on revisits.
 - [x] **Shielded enemies and weaknesses.** Test: shielded targets reject mismatched attacks with feedback and take damage from their declared ability weakness.
 - [x] **Stun status effect.** Test: charged shots stun enemies, stop their behavior during the effect, and allow it to resume after expiry.
-- [ ] **Projectile variants and remaining status effects.** Missile burn and charged-pulse slow are implemented and timed; additional projectile variants remain. Tests verify area resolution, status damage, movement scaling, and expiry.
+- [ ] **Projectile variants and remaining status effects.** Missile burn, charged-missile rupture, and charged-pulse slow are implemented and timed; additional projectile variants remain. Tests verify area resolution, status damage, movement scaling, and expiry.
 - [x] **Combat feedback.** Test: player/enemy indicators show applied damage, expire on schedule, and enemy knockback is bounded by walls and speed limits.
 - [x] **Hazard-combat interactions.** Test: enemies take hazard damage at the shared hurt interval, typed immunity is validated, and the Checkpoint Gym includes a spike-test crawler.
 - [x] **Boss phases and telegraphs.** Test: phase changes occur at configured thresholds, telegraphed attacks resolve after their warning, and boss defeat persists through save/restore; the Checkpoint Gym includes a Training Titan.
@@ -68,24 +68,24 @@ The current vertical slice has platformer movement, buffered jumps, coyote time,
 - [x] **Multi-target switches.** Test: a switch validates all linked door IDs, blocks each gated door until activation, then unlocks all linked doors; legacy single-door switches remain supported.
 - [x] **Timed switches and sequences.** Test: timed relays reset after expiry; sequences require contiguous ordered activation, reset on errors, and preserve partial progress through save/restore.
 - [x] **Pressure plates and movable-object puzzles.** Test: plates sum player/enemy/object weights, linked doors remain gated until activation, and pushable blocks stop at solid geometry; the Ledge Climb Gym has a weight-block course.
-- [ ] **Interactable terminals, signs, and doors.** Partial: terminals/signs use facing, configurable range, nearest-target selection, world-flag locks, and a safe ordered action vocabulary (`setWorldFlag`, `showMessage`); the Ledge Climb Gym has a course terminal. Test: actions persist deterministically and arbitrary code is rejected; remaining: door interaction actions.
+- [x] **Interactable terminals, signs, and doors.** Terminals/signs use facing, configurable range, nearest-target selection, world-flag locks, staged hints, and safe ordered actions including `setWorldFlag`, `showMessage`, `openDoor`, and `activateSwitch`. Test: actions persist deterministically, references validate against scene entities, and arbitrary code is rejected.
 - [x] **Puzzle hints.** Interactables select the latest hint whose required world flags are all set; tests verify staged clues, hidden later stages, and invalid hint data rejection.
-- [ ] **Built-in event/action vocabulary.** Partial: interactables accept ordered flag/message actions only. Test: validated actions execute in order, invalid references reject project loading, and arbitrary code in data is never evaluated; remaining: broader game actions and reference validation.
-- [ ] **Puzzle persistence and reset rules.** Test: each authored mechanism follows its persistent/reset policy through death, room travel, and reload.
+- [x] **Built-in event/action vocabulary.** Interactables now accept ordered flag/message/door/switch/scene-change/objective/dialogue/audio actions with in-room and cross-scene reference validation. Test: validated actions execute in order, objective/dialogue/audio hooks mutate deterministic runtime state, invalid references reject project loading, and arbitrary code in data is never evaluated.
+- [ ] **Puzzle persistence and reset rules.** Partial: switch timers/sequences and interactable-triggered door flags now follow authored persistence/reset rules (including `resetOnDeath`) through death, reload, and added room-travel/save edge coverage for timed and sequence relays. Remaining: broader mechanism matrix.
 
 ## Phase 5 — Player experience
 
 - [x] **Remappable keyboard controls.** Test: platformer/top-down rebinding changes actions, conflicts are reported without changing bindings, editable fields do not trigger gameplay, and mappings persist in saves.
 - [x] **Gamepad support.** Test: standard axes/D-pad and buttons produce movement, jump, fire, and grapple actions in both controllers; disconnect clears held input and reconnect resumes input.
-- [ ] **Pause/settings menu.** Partial: Pause button/Escape pause and resume with held input cleared; settings persist separately. Test: pause stops simulation and clears held input; resume restarts one loop and settings persist; remaining: dedicated pause/settings menu.
-- [ ] **Accessibility options.** Partial: reduced motion disables moving darkness lighting, reduced flashes prevents invulnerability blinking, and high contrast switches the HUD palette; settings validate and persist. Remaining: screen-shake controls and difficulty options. Test: all options change their systems without altering save integrity.
+- [x] **Pause/settings menu.** Dedicated settings menu now pauses active gameplay while open and resumes only when it opened from a running state; pause/resume still clears held input and keeps velocity/loop behavior deterministic. Test: pause stops simulation and clears held input; resume restarts one loop; opening/closing settings pauses/resumes only when appropriate; settings persist.
+- [x] **Accessibility options.** Reduced motion disables moving darkness lighting, reduced flashes prevents invulnerability blinking, high contrast switches the HUD palette, and screen-shake + difficulty settings validate, apply at runtime, and persist in saves. Test: all options change their systems without altering save integrity.
 - [x] **Aim assist and projectile aiming.** Test: saved assist settings configure angle/range, aim toward the nearest in-cone enemy/boss, and reject targets outside range/cone or behind obstacles/closed doors; disabled mode preserves straight shots.
-- [ ] **Health, weapon, ability, and map UI.** Test: UI values match runtime state after collection, damage, switching, pause, and restore.
-- [ ] **Objectives and discovery notifications.** Test: notifications fire once for their event and can be dismissed without changing progression flags.
-- [ ] **Dialogue and NPC conversations.** Test: dialogue choices invoke only validated actions and conversation progress saves/restores.
-- [ ] **Audio controls and gameplay sounds.** Test: volume/mute settings apply to each bus and gameplay events request the expected sound cue.
-- [ ] **Localization-ready text.** Test: missing translations use the documented fallback and parameterized strings render safely.
-- [ ] **Reduced motion and contrast.** Test: reduced-motion disables specified camera/animation effects and contrast themes meet configured color rules.
+- [x] **Health, weapon, ability, and map UI.** Test: `getHudSnapshot()` reflects weapon/ability unlocks, health updates, map visibility, pause state, and save-restore parity after collection, damage, switching, pause, and restore.
+- [x] **Objectives and discovery notifications.** Runtime now emits one-time room/ability/collectible notifications, supports dismissal, and persists seen/dismissed state through saves. Test: notifications fire once for their event and can be dismissed without changing progression flags.
+- [x] **Dialogue and NPC conversations.** Data-authored room dialogues now provide branching choices that run only validated built-in actions and persist conversation node progress in saves/restores. Test: dialogue choices invoke only validated actions and conversation progress saves/restores.
+- [x] **Audio controls and gameplay sounds.** Runtime now validates/persists master/music/sfx bus settings, filters audible cues through bus mute/volume, and records requested gameplay cues for deterministic assertions. Test: volume/mute settings apply to each bus and gameplay events request the expected sound cue.
+- [x] **Localization-ready text.** Save-backed locale selection now resolves translated keys with locale → fallbackLocale → defaultLocale fallback and safe parameter interpolation. Test: missing translations use the documented fallback and parameterized strings render safely.
+- [x] **Reduced motion and contrast.** Accessibility snapshot coverage now verifies reduced-motion animation suppression and deterministic high-contrast HUD palette rules while preserving save integrity. Test: reduced-motion disables specified camera/animation effects and contrast themes meet configured color rules.
 
 ## Phase 6 — Editor and content pipeline
 
@@ -93,13 +93,13 @@ The current vertical slice has platformer movement, buffered jumps, coyote time,
 - [ ] **Collision layers and shapes.** Test: visual-only tiles do not collide, collision shapes resolve consistently, and invalid layer references fail validation.
 - [ ] **Asset catalog and import.** Test: valid assets resolve by stable ID; unsupported/missing assets produce diagnostics and a safe rendering fallback.
 - [ ] **Entity templates and instances.** Test: instances inherit defaults, permit validated overrides, and remain stable across template updates.
-- [ ] **Checkpoint, hazard, and interaction authoring.** Partial: the editor places and edits checkpoints, spikes/laser/heat hazards, and sign/terminal interactables; switches and richer interaction actions remain. Test: editor placement creates valid bounded entities and engine playtest activates the authored behavior.
+- [ ] **Checkpoint, hazard, and interaction authoring.** Partial: the editor places and edits checkpoints, spikes/laser/heat hazards, switches/doors, and sign/terminal interactables (including authored action/hint JSON arrays); remaining work is broader puzzle/sequence authoring parity. Test: editor placement creates valid bounded entities and engine playtest activates the authored behavior.
 - [ ] **Visual event/action editor.** Test: saved actions pass the shared validator and invalid nodes report actionable scene/entity locations.
 - [ ] **Scene graph and one-way links.** Test: graph edges reflect door/transition direction and graph edits preserve target IDs.
 - [ ] **Camera and collision previews.** Test: previews match runtime bounds and do not mutate authored project data.
 - [ ] **Debug overlays.** Test: entity IDs, collision shapes, triggers, and bounds align with runtime coordinates and do not alter simulation.
 - [ ] **Autosave, unsaved warnings, and recovery.** Test: edits survive reload after autosave and an interrupted draft can be recovered without overwriting the last valid project.
-- [ ] **Checkpoint playtests and selected entry points.** Test: playtest starts at the selected spawn/checkpoint and does not mutate the editor project.
+- [x] **Checkpoint playtests and selected entry points.** Editor playtests now start from the selected room entry by default or a selected checkpoint spawn, while preserving authored project data. Test: playtest starts at the selected spawn/checkpoint and does not mutate the editor project.
 - [ ] **Reachability/content diagnostics.** Test: unreachable rooms, invalid links, missing assets, and unsupported entity data are reported with stable references.
 
 ## Phase 7 — Polish and reliability

@@ -325,11 +325,20 @@ test('editor placement tools create visible, valid metroidvania entities', () =>
     name: 'Training Sign',
     type: 'sign',
     message: 'A new hint.',
-    interactionRange: 96
+    interactionRange: 96,
+    actionsJson: JSON.stringify([
+      { type: 'setWorldFlag', flagId: 'editor:test' },
+      { type: 'showMessage', message: 'Configured via editor.' }
+    ]),
+    hintsJson: JSON.stringify([
+      { message: 'Inspect the relay', requiresFlags: [] }
+    ])
   });
   assert.equal(updated.entities.interactables[0].type, 'sign');
   assert.equal(updated.entities.interactables[0].message, 'A new hint.');
   assert.equal(updated.entities.interactables[0].interactionRange, 96);
+  assert.equal(updated.entities.interactables[0].actions[0].flagId, 'editor:test');
+  assert.equal(updated.entities.interactables[0].hints[0].message, 'Inspect the relay');
   const checkpoint = editor.currentLevel.entities.checkpoints.at(-1);
   const checkpointIndex = editor.currentLevel.entities.checkpoints.findIndex((item) => item.id === checkpoint.id);
   const movedCheckpoint = applyObjectProperties(editor.currentLevel, { type: 'checkpoint', index: checkpointIndex }, {
@@ -632,6 +641,66 @@ test('death resets only authored reset-on-death progress, including the active c
   engine.destroy();
 });
 
+test('interactable door actions follow resetOnDeath policies', () => {
+  const project = getSampleProjectData();
+  const combat = project.scenes.find((scene) => scene.id === 'gym-combat');
+  combat.level.entities.doors.push({
+    id: 'reset-door',
+    name: 'Reset Door',
+    x: 336,
+    y: 256,
+    width: 32,
+    height: 64,
+    health: 1,
+    resetOnDeath: true,
+    targetSceneId: 'gym-movement',
+    targetEntryPointId: 'west'
+  });
+  combat.level.entities.interactables.push({
+    id: 'reset-terminal',
+    type: 'terminal',
+    name: 'Reset Terminal',
+    x: 260,
+    y: 176,
+    width: 24,
+    height: 24,
+    interactionRange: 90,
+    message: 'Route unlocked.',
+    actions: [
+      { type: 'setWorldFlag', flagId: 'terminal:reset-door' },
+      { type: 'openDoor', doorId: 'reset-door' }
+    ]
+  });
+
+  const engine = new Engine();
+  engine.loadGameData(project);
+  engine.loadScene('gym-combat', 'west');
+  engine.playerPosition = { x: 232, y: 180 };
+  engine.controller.facing = 'right';
+  const interact = (pressed) => engine.controller.handleKey({
+    key: 'e', target: null, preventDefault() {}
+  }, pressed);
+  interact(true);
+  assert.equal(engine.activateSaveStation(), true);
+  interact(false);
+  assert.equal(engine.doors.find((item) => item.id === 'reset-door').open, true);
+  assert.equal(engine.runtimeSaveData.worldFlags['door:gym-combat:reset-door'], true);
+  assert.equal(engine.runtimeSaveData.worldFlags['terminal:reset-door'], true);
+  engine.runtimeSaveData.checkpoint = {
+    sceneId: 'gym-combat',
+    entryPointId: 'west',
+    checkpointId: null,
+    playerPosition: { x: 48, y: 288 }
+  };
+
+  engine.health = 1;
+  engine.takeDamage(1);
+  assert.equal(engine.doors.find((item) => item.id === 'reset-door').open, false);
+  assert.equal(engine.runtimeSaveData.worldFlags['door:gym-combat:reset-door'], undefined);
+  assert.equal(engine.runtimeSaveData.worldFlags['terminal:reset-door'], true);
+  engine.destroy();
+});
+
 test('room map reveals only visited rooms and tracks connections', () => {
   const engine = new Engine();
   engine.loadGameData(getSampleProjectData());
@@ -660,6 +729,43 @@ test('room map reveals only visited rooms and tracks connections', () => {
   assert.equal(restored.getRoomMap().rooms.find((room) => room.id === 'gym-movement').markers[0].label, 'Secret');
   engine.destroy();
   restored.destroy();
+});
+
+test('objectives and discovery notifications fire once and can be dismissed without progression changes', () => {
+  const engine = new Engine();
+  engine.loadGameData(getSampleProjectData());
+  const beforeFlags = { ...engine.runtimeSaveData.worldFlags };
+  assert.deepEqual(engine.getNotifications(), []);
+
+  engine.loadScene('gym-movement', 'start');
+  const roomNotification = engine.getNotifications().find((item) => item.id === 'room:gym-movement');
+  assert.ok(roomNotification);
+  assert.equal(roomNotification.type, 'discovery');
+  assert.equal(engine.dismissNotification('room:gym-movement'), true);
+  assert.equal(engine.getNotifications().some((item) => item.id === 'room:gym-movement'), false);
+  assert.deepEqual(engine.runtimeSaveData.worldFlags, beforeFlags);
+
+  engine.loadScene('grotto', 'start');
+  engine.loadScene('gym-movement', 'start');
+  assert.equal(engine.getNotifications().some((item) => item.id === 'room:gym-movement'), false);
+
+  engine.loadScene('gym-double-jump', 'west');
+  engine.playerPosition = { x: 176, y: 248 };
+  engine.collectUpgrades();
+  const abilityNotification = engine.getNotifications().find((item) => item.id === 'ability:doubleJump');
+  assert.ok(abilityNotification);
+  assert.equal(abilityNotification.type, 'objective');
+  assert.equal(engine.dismissNotification('ability:doubleJump'), true);
+  assert.equal(engine.getNotifications().some((item) => item.id === 'ability:doubleJump'), false);
+
+  const restored = new Engine();
+  restored.loadGameData(getSampleProjectData());
+  restored.loadSaveData(engine.createSaveData());
+  assert.equal(restored.getNotifications().length, 0);
+  restored.loadScene('gym-movement', 'start');
+  assert.equal(restored.getNotifications().some((item) => item.id === 'room:gym-movement'), false);
+  restored.destroy();
+  engine.destroy();
 });
 
 test('progression summary follows save data and migrates saves without settings', () => {
@@ -694,6 +800,50 @@ test('progression summary follows save data and migrates saves without settings'
   restored.destroy();
 });
 
+test('health, weapon, ability, and map HUD snapshot matches runtime state across gameplay and restore', () => {
+  const project = getSampleProjectData();
+  const engine = new Engine();
+  engine.loadGameData(project);
+  let hud = engine.getHudSnapshot();
+  assert.equal(hud.roomId, 'grotto');
+  assert.equal(hud.selectedWeapon, 'pulse');
+  assert.deepEqual(hud.abilities, []);
+  assert.equal(hud.mapVisible, false);
+
+  engine.playerPosition = { x: 380, y: 288 };
+  engine.collectUpgrades();
+  hud = engine.getHudSnapshot();
+  assert.equal(hud.selectedWeapon, 'missiles');
+  assert.ok(hud.abilities.includes('missiles'));
+
+  engine.invulnerabilityTime = 0;
+  engine.maxHealth = 7;
+  engine.health = 7;
+  engine.takeDamage(2);
+  hud = engine.getHudSnapshot();
+  assert.ok(hud.health < 7);
+  assert.equal(hud.maxHealth, 7);
+
+  engine.toggleMap();
+  hud = engine.getHudSnapshot();
+  assert.equal(hud.mapVisible, true);
+  engine.state = 'running';
+  engine.isRunning = true;
+  engine.togglePause();
+  hud = engine.getHudSnapshot();
+  assert.equal(hud.paused, true);
+
+  const restored = new Engine();
+  restored.loadGameData(project);
+  restored.loadSaveData(engine.createSaveData());
+  const restoredHud = restored.getHudSnapshot();
+  assert.equal(restoredHud.selectedWeapon, hud.selectedWeapon);
+  assert.deepEqual(restoredHud.abilities, hud.abilities);
+  assert.equal(restoredHud.maxHealth, hud.maxHealth);
+  engine.destroy();
+  restored.destroy();
+});
+
 test('accessibility settings validate, affect render preferences, and persist in saves', () => {
   const project = getSampleProjectData();
   const engine = new Engine();
@@ -702,17 +852,43 @@ test('accessibility settings validate, affect render preferences, and persist in
   assert.deepEqual(engine.runtimeSaveData.settings.accessibility, {
     reducedMotion: false,
     reduceFlashes: false,
-    highContrast: false
+    highContrast: false,
+    screenShake: true
   });
   engine.setAccessibilityOption('reducedMotion', true);
   engine.setAccessibilityOption('reduceFlashes', true);
   engine.setAccessibilityOption('highContrast', true);
+  engine.setAccessibilityOption('screenShake', false);
   assert.deepEqual(engine.runtimeSaveData.settings.accessibility, {
     reducedMotion: true,
     reduceFlashes: true,
-    highContrast: true
+    highContrast: true,
+    screenShake: false
   });
   assert.deepEqual(engine.playerPosition, startingPosition);
+  assert.deepEqual(engine.getAccessibilitySnapshot(), {
+    reducedMotion: true,
+    reduceFlashes: true,
+    highContrast: true,
+    screenShake: false,
+    useAnimatedDarkness: false,
+    useInvulnerabilityBlink: false,
+    palette: {
+      hudTopBackground: '#000000',
+      hudTopText: '#ffffff',
+      hudBottomBackground: '#000000',
+      hudBottomText: '#ffffff'
+    }
+  });
+  engine.invulnerabilityTime = 0;
+  engine.health = 5;
+  engine.takeDamage(1);
+  assert.equal(engine.cameraShakeTime, 0);
+  engine.setAccessibilityOption('reducedMotion', false);
+  engine.setAccessibilityOption('screenShake', true);
+  engine.invulnerabilityTime = 0;
+  engine.takeDamage(1);
+  assert.ok(engine.cameraShakeTime > 0);
   assert.throws(() => engine.setAccessibilityOption('difficulty', true), /Unknown accessibility setting/);
   assert.throws(() => engine.setAccessibilityOption('highContrast', 'yes'), /must be a boolean/);
 
@@ -726,7 +902,8 @@ test('accessibility settings validate, affect render preferences, and persist in
   assert.deepEqual(normalizeRuntimeSaveData(oldSave, project).settings.accessibility, {
     reducedMotion: false,
     reduceFlashes: false,
-    highContrast: false
+    highContrast: false,
+    screenShake: true
   });
   assert.deepEqual(normalizeRuntimeSaveData(oldSave, project).settings.aimAssist, {
     enabled: false,
@@ -736,6 +913,138 @@ test('accessibility settings validate, affect render preferences, and persist in
   const malformed = engine.createSaveData();
   malformed.settings.accessibility.reduceFlashes = 1;
   assert.throws(() => normalizeRuntimeSaveData(malformed, project), /must be a boolean/);
+  engine.destroy();
+  restored.destroy();
+});
+
+test('difficulty settings scale incoming damage and persist in saves', () => {
+  const project = getSampleProjectData();
+  const engine = new Engine();
+  engine.loadGameData(project);
+  assert.deepEqual(engine.runtimeSaveData.settings.gameplay, { difficulty: 'normal' });
+  engine.setDifficulty('hard');
+  engine.maxHealth = 10;
+  engine.health = 10;
+  engine.invulnerabilityTime = 0;
+  engine.takeDamage(2);
+  assert.equal(engine.health, 7);
+  engine.setDifficulty('easy');
+  engine.health = 10;
+  engine.invulnerabilityTime = 0;
+  engine.takeDamage(2);
+  assert.equal(engine.health, 8);
+  assert.throws(() => engine.setDifficulty('nightmare'), /Difficulty must be easy, normal, or hard/);
+
+  const restored = new Engine();
+  restored.loadGameData(project);
+  restored.loadSaveData(engine.createSaveData());
+  assert.deepEqual(restored.runtimeSaveData.settings.gameplay, engine.runtimeSaveData.settings.gameplay);
+
+  const malformed = engine.createSaveData();
+  malformed.settings.gameplay.difficulty = 'nightmare';
+  assert.throws(() => normalizeRuntimeSaveData(malformed, project), /difficulty must be easy, normal, or hard/);
+  engine.destroy();
+  restored.destroy();
+});
+
+test('audio bus settings persist and gameplay requests expected sound cues', () => {
+  const project = getSampleProjectData();
+  const engine = new Engine();
+  engine.loadGameData(project);
+  assert.deepEqual(engine.runtimeSaveData.settings.audio, {
+    master: { volume: 1, muted: false },
+    music: { volume: 0.8, muted: false },
+    sfx: { volume: 0.9, muted: false }
+  });
+
+  engine.setAudioBus('master', { volume: 0.5 });
+  engine.setAudioBus('sfx', { volume: 0.4 });
+  engine.playAudioCue('test.sfx', null, 'sfx', 1);
+  const audibleCue = engine.consumeAudioCues()[0];
+  assert.equal(audibleCue.id, 'test.sfx');
+  assert.equal(audibleCue.bus, 'sfx');
+  assert.equal(audibleCue.muted, false);
+  assert.equal(audibleCue.volume, 0.2);
+
+  engine.setAudioBus('master', { muted: true });
+  engine.playAudioCue('test.suppressed.master', null, 'sfx', 1);
+  assert.deepEqual(engine.consumeAudioCues(), []);
+  assert.equal(engine.consumeRequestedAudioCues().at(-1).id, 'test.suppressed.master');
+  engine.setAudioBus('master', { muted: false });
+  engine.setAudioBus('sfx', { muted: true });
+  engine.playAudioCue('test.suppressed.sfx', null, 'sfx', 1);
+  assert.deepEqual(engine.consumeAudioCues(), []);
+  assert.equal(engine.consumeRequestedAudioCues().at(-1).id, 'test.suppressed.sfx');
+  engine.setAudioBus('sfx', { muted: false, volume: 0.9 });
+
+  engine.maxHealth = 8;
+  engine.health = 8;
+  engine.invulnerabilityTime = 0;
+  engine.takeDamage(1);
+  engine.playerPosition = { x: 380, y: 288 };
+  engine.collectUpgrades();
+  const requestedIds = engine.consumeRequestedAudioCues().map((cue) => cue.id);
+  assert.ok(requestedIds.includes('player.hurt'));
+  assert.ok(requestedIds.includes('upgrade.acquire'));
+
+  const restored = new Engine();
+  restored.loadGameData(project);
+  restored.loadSaveData(engine.createSaveData());
+  assert.deepEqual(restored.runtimeSaveData.settings.audio, engine.runtimeSaveData.settings.audio);
+
+  const malformed = engine.createSaveData();
+  malformed.settings.audio.sfx.volume = 2;
+  assert.throws(() => normalizeRuntimeSaveData(malformed, project), /volume must be between 0 and 1/);
+  malformed.settings.audio = { unknown: { volume: 1, muted: false } };
+  assert.throws(() => normalizeRuntimeSaveData(malformed, project), /Unknown audio bus/);
+  assert.throws(() => engine.setAudioBus('voice', { volume: 0.5 }), /Unknown audio bus/);
+  assert.throws(() => engine.setAudioBus('music', { volume: 3 }), /volume must be between 0 and 1/);
+  assert.equal(engine.playAudioCue('test.invalid', null, 'voice').handled, false);
+  engine.destroy();
+  restored.destroy();
+});
+
+test('localization falls back for missing keys and safely renders parameterized strings', () => {
+  const project = getSampleProjectData();
+  project.localization = {
+    defaultLocale: 'en',
+    locales: {
+      en: {
+        'status.playerHurt': 'Ouch! {health}/{maxHealth} HP. Find a heart pickup.',
+        'ui.greeting': 'Hello, {name}!'
+      },
+      es: {
+        'ui.greeting': 'Hola, {name}!'
+      }
+    }
+  };
+  const engine = new Engine();
+  engine.loadGameData(project);
+  assert.deepEqual(engine.getAvailableLocales(), ['en', 'es']);
+  engine.setLocale('es');
+  assert.equal(
+    engine.localizeText('ui.greeting', { name: '<script>alert(1)</script>' }),
+    'Hola, &lt;script&gt;alert(1)&lt;/script&gt;!'
+  );
+  engine.maxHealth = 8;
+  engine.health = 8;
+  engine.invulnerabilityTime = 0;
+  engine.takeDamage(2);
+  assert.match(engine.statusMessage, /Ouch! 6\/8 HP/);
+  assert.equal(engine.localizeText('ui.missing', {}, 'Fallback text'), 'Fallback text');
+
+  const save = engine.createSaveData();
+  const restored = new Engine();
+  restored.loadGameData(project);
+  restored.loadSaveData(save);
+  assert.equal(restored.runtimeSaveData.settings.localization.locale, 'es');
+  assert.throws(() => engine.setLocale('fr'), /not available/);
+
+  const malformed = engine.createSaveData();
+  malformed.settings.localization = { locale: '', fallbackLocale: 'en' };
+  assert.throws(() => normalizeRuntimeSaveData(malformed, project), /must be non-empty strings/);
+  malformed.settings.localization = { locale: 'es', fallbackLocale: 'en', extra: true };
+  assert.throws(() => normalizeRuntimeSaveData(malformed, project), /Unknown localization setting/);
   engine.destroy();
   restored.destroy();
 });
@@ -784,6 +1093,29 @@ test('aim assist respects its cone, range, line of sight, and save settings', ()
 test('terminals and signs require range and facing, select the nearest target, and honor flags', () => {
   const project = getSampleProjectData();
   const combat = project.scenes.find((scene) => scene.id === 'gym-combat');
+  combat.level.entities.switches.push({
+    id: 'terminal-relay',
+    abilityId: 'missiles',
+    name: 'Terminal Relay',
+    x: 300,
+    y: 176,
+    width: 24,
+    height: 24,
+    targetDoorId: 'terminal-door'
+  });
+  combat.level.entities.doors.push({
+    id: 'terminal-door',
+    name: 'Terminal Door',
+    x: 320,
+    y: 256,
+    width: 32,
+    height: 64,
+    health: 2,
+    requiresAbility: 'missiles',
+    requiresSwitchId: 'terminal-relay',
+    targetSceneId: 'gym-movement',
+    targetEntryPointId: 'west'
+  });
   combat.level.entities.interactables = [
     {
       id: 'near-terminal', type: 'terminal', name: 'Relay Terminal', x: 232, y: 176,
@@ -791,6 +1123,11 @@ test('terminals and signs require range and facing, select the nearest target, a
       lockedMessage: 'The relay is still dark.', message: 'Relay controls are online.',
       actions: [
         { type: 'setWorldFlag', flagId: 'terminal:visited' },
+        { type: 'setObjective', objectiveId: 'gym.combat.relay', status: 'completed' },
+        { type: 'startDialogue', dialogueId: 'relay-terminal-intro' },
+        { type: 'playAudioCue', cueId: 'ui.terminal.confirm' },
+        { type: 'activateSwitch', switchId: 'terminal-relay' },
+        { type: 'openDoor', doorId: 'terminal-door' },
         { type: 'showMessage', message: 'Relay controls are online.' }
       ],
       hints: [
@@ -818,7 +1155,27 @@ test('terminals and signs require range and facing, select the nearest target, a
   const invalidAction = structuredClone(project);
   invalidAction.scenes.find((scene) => scene.id === 'gym-combat')
     .level.entities.interactables[0].actions[0] = { type: 'eval', code: 'not executed' };
-  assert.ok(validateProjectData(invalidAction).some((error) => error.includes('type must be setWorldFlag or showMessage')));
+  assert.ok(validateProjectData(invalidAction).some((error) => error.includes('type must be')));
+  const invalidDoorAction = structuredClone(project);
+  invalidDoorAction.scenes.find((scene) => scene.id === 'gym-combat')
+    .level.entities.interactables[0].actions[5].doorId = '';
+  assert.ok(validateProjectData(invalidDoorAction).some((error) => error.includes('doorId must be a non-empty door ID')));
+  const invalidActionRef = structuredClone(project);
+  invalidActionRef.scenes.find((scene) => scene.id === 'gym-combat')
+    .level.entities.interactables[0].actions[4].switchId = 'missing-relay';
+  assert.ok(validateProjectData(invalidActionRef).some((error) => error.includes('switchId must reference a switch in this room')));
+  const invalidObjectiveStatus = structuredClone(project);
+  invalidObjectiveStatus.scenes.find((scene) => scene.id === 'gym-combat')
+    .level.entities.interactables[0].actions[1].status = 'failed';
+  assert.ok(validateProjectData(invalidObjectiveStatus).some((error) => error.includes('status must be active or completed')));
+  const invalidAudioBus = structuredClone(project);
+  invalidAudioBus.scenes.find((scene) => scene.id === 'gym-combat')
+    .level.entities.interactables[0].actions[3].bus = 'voice';
+  assert.ok(validateProjectData(invalidAudioBus).some((error) => error.includes('bus must be music or sfx')));
+  const invalidAudioVolume = structuredClone(project);
+  invalidAudioVolume.scenes.find((scene) => scene.id === 'gym-combat')
+    .level.entities.interactables[0].actions[3].volume = 2;
+  assert.ok(validateProjectData(invalidAudioVolume).some((error) => error.includes('volume must be between zero and one')));
   const invalidHint = structuredClone(project);
   invalidHint.scenes.find((scene) => scene.id === 'gym-combat')
     .level.entities.interactables[0].hints[0].requiresFlags = ['terminal:visited', ''];
@@ -842,10 +1199,23 @@ test('terminals and signs require range and facing, select the nearest target, a
   assert.equal(engine.activateSaveStation(), true);
   assert.equal(engine.statusMessage, 'Check the wall beside the relay.');
   assert.equal(engine.runtimeSaveData.worldFlags['terminal:visited'], true);
+  assert.equal(engine.runtimeSaveData.objectives['gym.combat.relay'], 'completed');
+  assert.equal(engine.activeDialogueId, 'relay-terminal-intro');
+  assert.deepEqual(engine.consumeAudioCues().map((cue) => cue.id), ['ui.terminal.confirm', 'door.open']);
+  assert.deepEqual(engine.consumeAudioCues(), []);
+  assert.equal(engine.switches.find((item) => item.id === 'terminal-relay').active, true);
+  assert.equal(engine.doors.find((door) => door.id === 'terminal-door').open, true);
+  assert.equal(engine.runtimeSaveData.worldFlags['door:gym-combat:terminal-door'], true);
   const restored = new Engine();
   restored.loadGameData(project);
   restored.loadSaveData(engine.createSaveData());
   assert.equal(restored.runtimeSaveData.worldFlags['terminal:visited'], true);
+  assert.equal(restored.runtimeSaveData.objectives['gym.combat.relay'], 'completed');
+  assert.equal(restored.runtimeSaveData.worldFlags['door:gym-combat:terminal-door'], true);
+  assert.throws(() => normalizeRuntimeSaveData({
+    ...engine.createSaveData(),
+    objectives: { 'gym.combat.relay': 'failed' }
+  }, project), /Save objectives must be an object with active\/completed statuses/);
   restored.destroy();
 
   interact(false);
@@ -864,6 +1234,169 @@ test('terminals and signs require range and facing, select the nearest target, a
   interact(true);
   assert.equal(engine.activateSaveStation(), false);
   assert.match(engine.statusMessage, /facing/);
+  engine.destroy();
+});
+
+test('dialogue choices invoke validated actions and dialogue progress saves/restores', () => {
+  const project = getSampleProjectData();
+  const combat = project.scenes.find((scene) => scene.id === 'gym-combat');
+  combat.level.entities.doors.push({
+    id: 'dialogue-door',
+    name: 'Dialogue Door',
+    x: 320,
+    y: 256,
+    width: 32,
+    height: 64,
+    health: 1,
+    targetSceneId: 'gym-movement',
+    targetEntryPointId: 'west'
+  });
+  combat.level.entities.interactables = [{
+    id: 'dialogue-terminal',
+    type: 'terminal',
+    name: 'Dialogue Terminal',
+    x: 232,
+    y: 176,
+    width: 24,
+    height: 24,
+    interactionRange: 90,
+    message: 'Choose a route.',
+    actions: [{ type: 'startDialogue', dialogueId: 'relay-route' }]
+  }];
+  combat.level.dialogues = [{
+    id: 'relay-route',
+    startNodeId: 'intro',
+    nodes: [
+      {
+        id: 'intro',
+        text: 'Route terminal online. Choose an objective.',
+        choices: [
+          {
+            id: 'mark-objective',
+            label: 'Track relay objective',
+            nextNodeId: 'confirm',
+            actions: [{ type: 'setObjective', objectiveId: 'gym.route', status: 'active' }]
+          },
+          {
+            id: 'leave',
+            label: 'Not now',
+            actions: [{ type: 'showMessage', message: 'Come back when ready.' }]
+          }
+        ]
+      },
+      {
+        id: 'confirm',
+        text: 'Route locked in. Open the training bulkhead?',
+        choices: [{
+          id: 'open-route',
+          label: 'Open it',
+          actions: [
+            { type: 'openDoor', doorId: 'dialogue-door' },
+            { type: 'playAudioCue', cueId: 'ui.dialogue.confirm', bus: 'sfx', volume: 0.6 }
+          ]
+        }]
+      }
+    ]
+  }];
+  assert.deepEqual(validateProjectData(project), []);
+
+  const invalidAction = structuredClone(project);
+  invalidAction.scenes.find((scene) => scene.id === 'gym-combat')
+    .level.dialogues[0].nodes[0].choices[0].actions[0] = { type: 'eval', code: 'not executed' };
+  assert.ok(validateProjectData(invalidAction).some((error) => error.includes('type must be')));
+  const invalidNextNode = structuredClone(project);
+  invalidNextNode.scenes.find((scene) => scene.id === 'gym-combat')
+    .level.dialogues[0].nodes[0].choices[0].nextNodeId = 'missing-node';
+  assert.ok(validateProjectData(invalidNextNode).some((error) => error.includes('nextNodeId must reference a dialogue node')));
+  const invalidSave = structuredClone(project);
+  const invalidActionScene = invalidSave.scenes.find((scene) => scene.id === 'gym-combat');
+  invalidActionScene.level.dialogues[0].nodes[1].choices[0].actions.push({
+    type: 'changeScene',
+    sceneId: 'missing-scene',
+    entryPointId: 'west'
+  });
+  assert.ok(validateProjectData(invalidSave).some((error) => error.includes('targets a scene that does not exist')));
+
+  const engine = new Engine();
+  engine.loadGameData(project);
+  engine.loadScene('gym-combat', 'west');
+  engine.playerPosition = { x: 200, y: 180 };
+  engine.controller.facing = 'right';
+  engine.controller.handleKey({ key: 'e', target: null, preventDefault() {} }, true);
+  assert.equal(engine.activateSaveStation(), true);
+  let dialogueState = engine.getDialogueState();
+  assert.equal(dialogueState.dialogueId, 'relay-route');
+  assert.equal(dialogueState.nodeId, 'intro');
+
+  assert.equal(engine.consumeDialogueChoice('mark-objective').handled, true);
+  dialogueState = engine.getDialogueState();
+  assert.equal(dialogueState.nodeId, 'confirm');
+  assert.equal(engine.runtimeSaveData.objectives['gym.route'], 'active');
+
+  assert.equal(engine.consumeDialogueChoice('open-route').handled, true);
+  assert.equal(engine.getDialogueState(), null);
+  assert.equal(engine.doors.find((door) => door.id === 'dialogue-door').open, true);
+  const cueIds = engine.consumeRequestedAudioCues().map((cue) => cue.id);
+  assert.ok(cueIds.includes('door.open'));
+  assert.ok(cueIds.includes('ui.dialogue.confirm'));
+
+  const saveData = engine.createSaveData();
+  const restored = new Engine();
+  restored.loadGameData(project);
+  restored.loadSaveData(saveData);
+  assert.equal(restored.runtimeSaveData.dialogueProgress['relay-route'], 'confirm');
+  restored.startDialogue('relay-route');
+  assert.equal(restored.getDialogueState().nodeId, 'confirm');
+  const malformedSave = structuredClone(saveData);
+  malformedSave.dialogueProgress['relay-route'] = 'missing-node';
+  assert.throws(() => normalizeRuntimeSaveData(malformedSave, project), /dialogueProgress node/);
+  engine.destroy();
+  restored.destroy();
+});
+
+test('interactable changeScene actions are validated and execute deterministic scene travel', () => {
+  const project = getSampleProjectData();
+  const combat = project.scenes.find((scene) => scene.id === 'gym-combat');
+  combat.level.entities.interactables = [{
+    id: 'travel-terminal',
+    type: 'terminal',
+    name: 'Travel Terminal',
+    x: 232,
+    y: 176,
+    width: 24,
+    height: 24,
+    interactionRange: 90,
+    message: 'Route online.',
+    actions: [{
+      type: 'changeScene',
+      sceneId: 'gym-movement',
+      entryPointId: 'west',
+      message: 'Transferred to Movement Gym.'
+    }]
+  }];
+  assert.deepEqual(validateProjectData(project), []);
+  const invalidScene = structuredClone(project);
+  invalidScene.scenes.find((scene) => scene.id === 'gym-combat')
+    .level.entities.interactables[0].actions[0].sceneId = 'missing-scene';
+  assert.ok(validateProjectData(invalidScene).some((error) => error.includes('targets a scene that does not exist')));
+  const invalidEntry = structuredClone(project);
+  invalidEntry.scenes.find((scene) => scene.id === 'gym-combat')
+    .level.entities.interactables[0].actions[0].entryPointId = 'missing-entry';
+  assert.ok(validateProjectData(invalidEntry).some((error) => error.includes('targets an entry point that does not exist')));
+
+  const engine = new Engine();
+  engine.loadGameData(project);
+  engine.loadScene('gym-combat', 'west');
+  engine.playerPosition = { x: 200, y: 180 };
+  engine.controller.facing = 'right';
+  const interact = (pressed) => engine.controller.handleKey({
+    key: 'e', target: null, preventDefault() {}
+  }, pressed);
+  interact(true);
+  assert.equal(engine.activateSaveStation(), true);
+  assert.equal(engine.currentSceneId, 'gym-movement');
+  assert.equal(engine.currentEntryPointId, 'west');
+  assert.equal(engine.statusMessage, 'Transferred to Movement Gym.');
   engine.destroy();
 });
 
@@ -1301,12 +1834,12 @@ test('charged shots stun enemies and suppress their behavior until the effect ex
   engine.destroy();
 });
 
-test('missile burn and pulse slow effects deal damage, reduce movement, and expire', () => {
+test('missile burn/rupture and pulse slow effects deal damage, reduce movement, and expire', () => {
   const engine = new Engine();
   engine.loadGameData(getSampleProjectData());
   engine.loadScene('foundry', 'west');
   const enemy = engine.enemies.find((item) => item.id === 'foundry-crawler');
-  enemy.health = 5;
+  enemy.health = 7;
   enemy.speed = 100;
   enemy.patrol = { minX: enemy.x - 100, maxX: enemy.x + 100 };
   engine.runtimeSaveData.abilities.missiles = true;
@@ -1315,8 +1848,13 @@ test('missile burn and pulse slow effects deal damage, reduce movement, and expi
   engine.fireProjectile();
   assert.equal(engine.projectiles[0].burnDuration, 1000);
   engine.updateProjectiles(0);
-  assert.equal(enemy.health, 3);
+  assert.equal(enemy.health, 5);
   assert.equal(enemy.burnTime, 1000);
+  engine.fireProjectile(true);
+  const chargedMissile = engine.projectiles.pop();
+  assert.equal(chargedMissile.ruptureDuration, 1200);
+  engine.applyEnemyProjectileEffects(enemy, chargedMissile);
+  assert.equal(enemy.ruptureTime, 1200);
 
   engine.runtimeSaveData.selectedWeapon = 'pulse';
   engine.fireProjectile(true);
@@ -1325,15 +1863,19 @@ test('missile burn and pulse slow effects deal damage, reduce movement, and expi
   engine.applyEnemyProjectileEffects(enemy, chargedPulse);
   const xBeforeSlowMove = enemy.x;
   engine.updateEnemies(0.5);
-  assert.equal(enemy.health, 2);
+  assert.equal(enemy.health, 3);
   assert.equal(enemy.slowTime, 700);
+  assert.equal(enemy.ruptureTime, 700);
   assert.ok(enemy.x - xBeforeSlowMove < 75);
   engine.updateEnemies(0.5);
   assert.equal(enemy.burnTime, 0);
+  assert.equal(enemy.ruptureTime, 200);
   assert.equal(enemy.slowTime, 200);
   engine.updateEnemies(0.2);
+  assert.equal(enemy.ruptureTime, 0);
   assert.equal(enemy.slowTime, 0);
   assert.ok(engine.damageIndicators.some((indicator) => indicator.color === '#ffab6b'));
+  assert.ok(engine.damageIndicators.some((indicator) => indicator.color === '#ff9ff1'));
   engine.destroy();
 });
 
@@ -1474,6 +2016,19 @@ test('timed switches temporarily unlock doors and reset when their timer expires
   shoot(runtimeDoor.x, runtimeDoor.y);
   assert.equal(runtimeDoor.currentHealth, 3);
   assert.match(engine.statusMessage, /Activate its relay switch/);
+
+  shoot(runtimeSwitch.x, runtimeSwitch.y);
+  assert.equal(runtimeSwitch.active, true);
+  const timedSave = engine.createSaveData();
+  const restored = new Engine();
+  restored.loadGameData(project);
+  restored.loadSaveData(timedSave);
+  assert.equal(restored.switches.find((item) => item.id === relay.id).active, false);
+  restored.loadScene('foundry', 'west');
+  restored.loadScene('grotto', 'start');
+  assert.equal(restored.switches.find((item) => item.id === relay.id).active, false);
+  assert.equal(restored.doors.find((item) => item.id === door.id).currentHealth, 4);
+  restored.destroy();
   engine.destroy();
 });
 
@@ -1516,6 +2071,12 @@ test('switch sequences require ordered activation, reset on mistakes, and persis
   assert.match(engine.statusMessage, /sequence reset/);
   shoot(engine, sequence[0]);
   assert.equal(runtimeSequence[0].active, true);
+  engine.loadScene('foundry', 'west');
+  engine.loadScene('grotto', 'start');
+  const returnedSequence = sequence.map((item) =>
+    engine.switches.find((candidate) => candidate.id === item.id));
+  assert.equal(returnedSequence[0].active, true);
+  assert.equal(returnedSequence[1].active, false);
 
   const restored = new Engine();
   restored.loadGameData(project);
@@ -2056,6 +2617,35 @@ test('sample project round-trips through editor data and engine scene loading', 
   assert.equal(engine.controllerMode, 'platformer');
   assert.equal(engine.playerPosition.x, 64);
   assert.equal(engine.projectData.scenes.length, 7);
+  engine.destroy();
+});
+
+test('editor checkpoint playtest payload restores checkpoint spawn without mutating project data', () => {
+  const project = normalizeProjectData(getSampleProjectData());
+  const scene = project.scenes.find((item) => item.id === 'gym-checkpoint');
+  const checkpoint = scene.level.entities.checkpoints[0];
+  const editor = Object.create(Editor.prototype);
+  editor.currentProject = project;
+  editor.currentSceneId = scene.id;
+  editor.currentEntryPointId = scene.entryPoints[0].id;
+  editor.currentLevel = normalizeLevelData(scene.level);
+  const before = JSON.stringify(editor.currentProject);
+
+  const payload = editor.getPlaytestPayload({ spawnMode: 'checkpoint', checkpointId: checkpoint.id });
+  assert.ok(payload.projectData);
+  assert.ok(payload.runtimeSaveData);
+  assert.equal(payload.projectData.startSceneId, scene.id);
+  assert.equal(payload.runtimeSaveData.checkpoint.sceneId, scene.id);
+  assert.equal(payload.runtimeSaveData.checkpoint.checkpointId, checkpoint.id);
+  assert.deepEqual(payload.runtimeSaveData.playerPosition, { x: checkpoint.x, y: checkpoint.y });
+
+  const engine = new Engine();
+  engine.loadGameData(payload.projectData);
+  engine.loadSaveData(payload.runtimeSaveData);
+  assert.equal(engine.currentSceneId, scene.id);
+  assert.equal(engine.runtimeSaveData.checkpoint.checkpointId, checkpoint.id);
+  assert.deepEqual(engine.playerPosition, { x: checkpoint.x, y: checkpoint.y });
+  assert.equal(JSON.stringify(editor.currentProject), before);
   engine.destroy();
 });
 
@@ -2666,6 +3256,49 @@ test('pausing clears held platformer input without resetting velocity', () => {
   }
 });
 
+test('settings menu pauses active gameplay and resumes only when it opened from running state', () => {
+  const previousRequest = globalThis.requestAnimationFrame;
+  const previousCancel = globalThis.cancelAnimationFrame;
+  let scheduledFrames = 0;
+  globalThis.requestAnimationFrame = () => {
+    scheduledFrames += 1;
+    return scheduledFrames;
+  };
+  globalThis.cancelAnimationFrame = () => {};
+  const engine = new Engine();
+  try {
+    engine.loadGameData(getSampleProjectData());
+    engine.loadScene('grotto', 'start');
+    engine.isRunning = true;
+    engine.state = 'running';
+    engine.controller.input.right = true;
+    assert.equal(engine.openSettingsMenu(), true);
+    assert.equal(engine.settingsMenuVisible, true);
+    assert.equal(engine.state, 'paused');
+    assert.equal(engine.controller.input.right, false);
+    assert.equal(engine.closeSettingsMenu(), true);
+    assert.equal(engine.settingsMenuVisible, false);
+    assert.equal(engine.state, 'running');
+    assert.equal(scheduledFrames, 1);
+
+    engine.stop();
+    assert.equal(engine.state, 'ready');
+    assert.equal(engine.openSettingsMenu(), true);
+    assert.equal(engine.state, 'ready');
+    assert.equal(engine.settingsMenuVisible, true);
+    assert.equal(engine.closeSettingsMenu(), true);
+    assert.equal(engine.state, 'ready');
+    assert.equal(engine.getHudSnapshot().settingsMenuVisible, false);
+    assert.equal(engine.closeSettingsMenu(), false);
+  } finally {
+    engine.destroy();
+    if (previousRequest === undefined) delete globalThis.requestAnimationFrame;
+    else globalThis.requestAnimationFrame = previousRequest;
+    if (previousCancel === undefined) delete globalThis.cancelAnimationFrame;
+    else globalThis.cancelAnimationFrame = previousCancel;
+  }
+});
+
 test('project validation rejects unsupported scene controller types', () => {
   const project = getSampleProjectData();
   project.scenes[1].controller.type = 'unknown';
@@ -2957,6 +3590,65 @@ test('property edits are validated, immutable, and reject collisions', () => {
     speed: 260,
     color: '#0f766e'
   }), /cannot overlap a wall/);
+});
+
+test('interactable property edits parse actions and hints JSON arrays', () => {
+  const level = normalizeLevelData(getSampleGameData());
+  if (!level.entities.interactables.length) {
+    level.entities.interactables.push({
+      id: 'editor-test-terminal',
+      x: 160,
+      y: 96,
+      width: 24,
+      height: 24,
+      color: '#34d399',
+      type: 'terminal',
+      name: 'Editor Test Terminal',
+      message: 'Initial message.',
+      interactionRange: 72
+    });
+  }
+  const firstInteractable = level.entities.interactables[0];
+  const updated = applyObjectProperties(level, { type: 'interactable', index: 0 }, {
+    x: firstInteractable.x,
+    y: firstInteractable.y,
+    width: firstInteractable.width,
+    height: firstInteractable.height,
+    color: firstInteractable.color,
+    name: firstInteractable.name,
+    type: firstInteractable.type,
+    message: firstInteractable.message,
+    interactionRange: firstInteractable.interactionRange,
+    actionsJson: '[{"type":"setObjective","objectiveId":"explore:find-lab"}]',
+    hintsJson: '[{"message":"Use the scan visor first."}]'
+  });
+
+  assert.equal(updated.entities.interactables[0].actions[0].objectiveId, 'explore:find-lab');
+  assert.equal(updated.entities.interactables[0].hints[0].message, 'Use the scan visor first.');
+  assert.throws(() => applyObjectProperties(level, { type: 'interactable', index: 0 }, {
+    x: firstInteractable.x,
+    y: firstInteractable.y,
+    width: firstInteractable.width,
+    height: firstInteractable.height,
+    color: firstInteractable.color,
+    name: firstInteractable.name,
+    type: firstInteractable.type,
+    message: firstInteractable.message,
+    interactionRange: firstInteractable.interactionRange,
+    actionsJson: '{'
+  }), /Actions must be valid JSON/);
+  assert.throws(() => applyObjectProperties(level, { type: 'interactable', index: 0 }, {
+    x: firstInteractable.x,
+    y: firstInteractable.y,
+    width: firstInteractable.width,
+    height: firstInteractable.height,
+    color: firstInteractable.color,
+    name: firstInteractable.name,
+    type: firstInteractable.type,
+    message: firstInteractable.message,
+    interactionRange: firstInteractable.interactionRange,
+    hintsJson: '{"message":"not an array"}'
+  }), /Hints must be a JSON array/);
 });
 
 test('wall property edits must align to the tile grid and avoid overlap', () => {
