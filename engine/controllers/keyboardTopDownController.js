@@ -15,6 +15,8 @@ export default class KeyboardTopDownController {
     this.target = target;
     this.input = { up: false, down: false, left: false, right: false };
     this.gamepadActions = readGamepadActions([]);
+    this.touchInput = null;
+    this.touchActions = readGamepadActions([]);
     this.facing = 'right';
     this.bindings = { ...DEFAULT_KEY_BINDINGS };
     this.boundKeyDown = (event) => this.handleKey(event, true);
@@ -61,10 +63,11 @@ export default class KeyboardTopDownController {
 
   getDirection() {
     this.gamepadActions = getGamepadActions(this.target);
-    let x = Number(this.input.right || this.gamepadActions.right)
-      - Number(this.input.left || this.gamepadActions.left);
-    let y = Number(this.input.down || this.gamepadActions.down)
-      - Number(this.input.up || this.gamepadActions.up);
+    this.touchActions = this.touchInput?.getActions?.() || this.touchActions;
+    let x = Number(this.input.right || this.gamepadActions.right || this.touchActions.right)
+      - Number(this.input.left || this.gamepadActions.left || this.touchActions.left);
+    let y = Number(this.input.down || this.gamepadActions.down || this.touchActions.down)
+      - Number(this.input.up || this.gamepadActions.up || this.touchActions.up);
     const magnitude = Math.hypot(x, y);
     if (magnitude > 0) {
       x /= magnitude;
@@ -74,7 +77,12 @@ export default class KeyboardTopDownController {
   }
 
   isActionDown(action) {
-    return Boolean(this.input[action] || this.gamepadActions?.[action]);
+    this.touchActions = this.touchInput?.getActions?.() || this.touchActions;
+    return Boolean(this.input[action] || this.gamepadActions?.[action] || this.touchActions?.[action]);
+  }
+
+  setTouchInput(touchInput) {
+    this.touchInput = touchInput;
   }
 
   reset() {
@@ -84,6 +92,7 @@ export default class KeyboardTopDownController {
   clearInput() {
     this.input = { up: false, down: false, left: false, right: false };
     this.gamepadActions = readGamepadActions([]);
+    this.touchActions = readGamepadActions([]);
   }
 
   destroy() {

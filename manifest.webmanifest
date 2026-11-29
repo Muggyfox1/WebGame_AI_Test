@@ -1,0 +1,24 @@
+{
+  "name": "Emberfall Engine",
+  "short_name": "Emberfall",
+  "description": "A browser-based 2D metroidvania engine and world editor.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b1420",
+  "theme_color": "#176f70",
+  "icons": [
+    {
+      "src": "./pwa/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "./pwa/icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ]
+}

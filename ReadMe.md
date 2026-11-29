@@ -6,6 +6,8 @@ A browser-based, data-driven canvas engine for side-scrolling metroidvanias. The
 
 Serve the workspace over local HTTP, then open `engine/index.html` (or open `index.html` and choose **Open Engine**). The sample starts automatically.
 
+The runtime is organized around native ES modules: `engine/engine.js` coordinates the simulation, `engine/controllers/` owns movement rules, `engine/platform/` adapts browser input such as touch, and `engine/rendering/` contains canvas/view helpers. Shared schemas and fixtures remain in `shared/` so authored data, editor playtests, and runtime saves keep the same contracts.
+
 - **Move:** Arrow keys
 - **Jump:** Space
 - **Aim up:** Up arrow; press Fire to shoot straight up
@@ -27,6 +29,7 @@ Serve the workspace over local HTTP, then open `engine/index.html` (or open `ind
 - **Progress:** use the Progress button to review unlocked abilities, world milestones, health capacity, and discovered rooms.
 - **Notifications:** room discoveries, upgrades, and collectibles emit one-time notifications that can be dismissed without changing progression state.
 - **Gamepad:** standard left-stick/D-pad movement, A jump, X fire, B melee, Y weapon switch, LB dash, RB grapple, and Start interact are supported.
+- **Touch:** on phones and tablets, use the virtual joystick and the action buttons below the canvas. Touch controls use pointer capture and safe-area spacing and are hidden on fine-pointer desktop layouts.
 - **Accessibility:** open **Accessibility** for reduced motion, reduced flashing, high-contrast HUD, and screen-shake toggles; save progress to retain the choices.
 - **Difficulty:** open **Gameplay settings** to switch Easy / Normal / Hard damage scaling; save progress to persist it.
 - **Aim assist:** enable **Gameplay settings → Aim assist** to direct shots toward the nearest visible enemy within the saved cone and range.
@@ -64,5 +67,17 @@ Door destinations and room entities are validated when a project is loaded. Exis
 ```sh
 node --test tests/project.test.js
 ```
+
+## GitHub Pages and PWA
+
+The repository includes `.github/workflows/pages.yml` for deploying the launcher, engine, and editor to GitHub Pages. Enable GitHub Pages with **GitHub Actions** as the source; pushes to `main` deploy the static site. The app manifest and service worker make the local app shell installable and cache it for offline use after the first visit. Runtime progress and editor drafts remain in browser local storage; imported JSON files are still user-provided and are not deployment artifacts.
+
+For local browser checks, serve the repository over HTTP:
+
+```sh
+python3 -m http.server 8000
+```
+
+Then open `http://localhost:8000/`. Service workers and module imports are not expected to work from `file://` URLs.
 
 See [TODO_NEXT.md](TODO_NEXT.md) for the active work queue, [FEATURE_ROADMAP.md](FEATURE_ROADMAP.md) for phased features and required tests, and [game-roadmap.md](game-roadmap.md) for long-term engine scope.

@@ -16,6 +16,9 @@ export default class PlatformerController {
     this.configure(config);
     this.bindings = { ...DEFAULT_KEY_BINDINGS };
     this.gamepadActions = readGamepadActions([]);
+    this.touchInput = null;
+    this.touchActions = readGamepadActions([]);
+    this.previousTouchActions = readGamepadActions([]);
     this.input = { left: false, right: false, jump: false, aimUp: false, down: false };
     this.facing = 'right';
     this.attackQueued = false;
@@ -182,15 +185,23 @@ export default class PlatformerController {
 
   isActionDown(action) {
     const inputAction = action === 'up' ? 'aimUp' : action;
-    return Boolean(this.input[inputAction] || this.gamepadActions[action]);
+    return Boolean(this.input[inputAction] || this.gamepadActions[action] || this.touchActions[action]);
+  }
+
+  setTouchInput(touchInput) {
+    this.touchInput = touchInput;
   }
 
   updateGamepadActions() {
+    this.previousTouchActions = this.touchActions;
+    this.touchActions = this.touchInput?.getActions?.() || this.touchActions;
     const previous = this.gamepadActions;
     const current = getGamepadActions(this.target);
     this.gamepadActions = current;
-    const pressed = (action) => current[action] && !previous[action];
-    const released = (action) => !current[action] && previous[action];
+    const pressed = (action) => (current[action] || this.touchActions[action])
+      && !(previous[action] || this.previousTouchActions[action]);
+    const released = (action) => !(current[action] || this.touchActions[action])
+      && (previous[action] || this.previousTouchActions[action]);
 
     if (pressed('jump')) this.queueJump();
     if (released('jump') && !this.input.jump && this.velocityY < 0) {
@@ -202,7 +213,7 @@ export default class PlatformerController {
     if (pressed('switchWeapon') && !this.weaponSwitchHeld) this.weaponSwitchQueued = true;
     if (pressed('dash')) this.dashQueued = true;
     if (pressed('grapple')) this.grappleQueued = true;
-    this.grappleHeld = this.keyboardGrappleHeld || current.grapple;
+    this.grappleHeld = this.keyboardGrappleHeld || current.grapple || this.touchActions.grapple;
     if (!this.grappleHeld) this.grappleTarget = null;
     if (pressed('charge') && !this.chargeHeld) {
       this.chargeHeld = true;
@@ -500,6 +511,8 @@ export default class PlatformerController {
     this.grappleHeld = false;
     this.keyboardGrappleHeld = false;
     this.gamepadActions = readGamepadActions([]);
+    this.touchActions = readGamepadActions([]);
+    this.previousTouchActions = readGamepadActions([]);
     this.grappleTarget = null;
     this.dashQueued = false;
   }

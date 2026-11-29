@@ -1,5 +1,6 @@
 import KeyboardTopDownController from './controllers/keyboardTopDownController.js';
 import PlatformerController from './controllers/platformerController.js';
+import { syncCanvasSize } from './rendering/canvasViewport.js';
 import { activateUpgradeStation, findNearbyInteractable, resolveInteractableMessage } from './interactions.js';
 import { addMapMarkerToSave, buildProgressionSummary, buildRoomMap } from './mapProgression.js';
 import {
@@ -46,6 +47,7 @@ export default class Engine {
         this.currentEntryPointId = null;
         this.gameData = null;
         this.controller = new KeyboardTopDownController();
+        this.touchInput = null;
         this.controllerMode = 'topDown';
         this.state = 'ready';
         this.isRunning = false;
@@ -255,6 +257,11 @@ export default class Engine {
             this.render();
         }
     }
+
+    setTouchInput(touchInput) {
+        this.touchInput = touchInput;
+        this.controller?.setTouchInput?.(touchInput);
+    }
     loadGameData(data) {
         const project = normalizeProjectData(data);
         const scene = project.scenes.find((candidate) => candidate.id === project.startSceneId);
@@ -403,6 +410,7 @@ export default class Engine {
             ? new PlatformerController(window, config)
             : new KeyboardTopDownController();
         this.controllerMode = type;
+        this.controller.setTouchInput?.(this.touchInput);
         this.syncControllerBindings();
     }
 
@@ -2254,19 +2262,7 @@ export default class Engine {
     }
 
     syncCanvasSize() {
-        if (!this.canvas) {
-            return;
-        }
-
-        if (this.gameData) {
-            const view = this.controllerMode === 'platformer'
-                ? (this.gameData.camera || this.gameData.viewport)
-                : this.gameData.viewport;
-            this.canvas.width = view.width;
-            this.canvas.height = view.height;
-        }
-
-        this.context = this.canvas.getContext('2d');
+        this.context = syncCanvasSize(this.canvas, this.gameData, this.controllerMode);
     }
 
     render() {

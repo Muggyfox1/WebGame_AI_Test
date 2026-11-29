@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import Editor, { applyObjectProperties, buildRoomGraph, layoutRoomGraph } from '../editor/editor.js';
 import { getSampleGameData, getSampleProjectData } from '../shared/sampleGameData.js';
 import { normalizeLevelData, validateLevelData } from '../shared/levelSchema.js';
@@ -9,6 +10,7 @@ import {
   normalizeRuntimeSaveData,
   validateProjectData
 } from '../shared/projectSchema.js';
+import { getCanvasView } from '../engine/rendering/canvasViewport.js';
 
 globalThis.window = new EventTarget();
 globalThis.HTMLElement = class HTMLElement {};
@@ -2528,6 +2530,51 @@ test('keyboard controls can be rebound without conflicts or editable-field gamep
   engine.destroy();
   restored.destroy();
   topDownEngine.destroy();
+});
+
+test('touch input is consumed by platformer actions and canvas view selection stays isolated', () => {
+  const project = getSampleProjectData();
+  const engine = new Engine();
+  engine.loadGameData(project);
+  const actions = {
+    left: false,
+    right: false,
+    up: false,
+    down: false,
+    jump: true,
+    fire: false,
+    melee: false,
+    interact: false,
+    dash: false,
+    grapple: false,
+    switchWeapon: false,
+    charge: false
+  };
+  engine.setTouchInput({ getActions: () => ({ ...actions }) });
+  engine.controller.updateGamepadActions();
+  assert.equal(engine.controller.jumpBuffer, 120);
+  assert.equal(getCanvasView({ viewport: { width: 10, height: 20 } }, 'topDown').width, 10);
+  assert.equal(getCanvasView({
+    viewport: { width: 10, height: 20 },
+    camera: { width: 30, height: 40 }
+  }, 'platformer').width, 30);
+  engine.destroy();
+});
+
+test('PWA precache includes every engine runtime module import', () => {
+  const serviceWorker = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  [
+    './engine/engine.js',
+    './engine/interactions.js',
+    './engine/mapProgression.js',
+    './engine/saveState.js',
+    './engine/platform/touchInput.js',
+    './engine/rendering/canvasViewport.js',
+    './engine/controllers/keyboardTopDownController.js',
+    './engine/controllers/platformerController.js',
+    './shared/levelSchema.js',
+    './shared/projectSchema.js'
+  ].forEach((asset) => assert.ok(serviceWorker.includes(`'${asset}'`), `Missing precache asset: ${asset}`));
 });
 
 test('upgrades persist across room travel and save restore', () => {

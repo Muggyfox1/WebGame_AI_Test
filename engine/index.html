@@ -3,6 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#09121e">
+    <link rel="manifest" href="../manifest.webmanifest">
     <title>Emberfall | Metroidvania Engine</title>
     <style>
         html, body {
@@ -169,6 +171,56 @@
             font: 12px monospace;
             text-align: center;
         }
+        .touch-controls {
+            display: none;
+            justify-content: space-between;
+            align-items: end;
+            gap: 20px;
+            padding: 18px max(12px, env(safe-area-inset-left)) max(18px, env(safe-area-inset-bottom));
+            user-select: none;
+            touch-action: none;
+        }
+        .touch-joystick {
+            width: 112px;
+            height: 112px;
+            border: 1px solid #47717b;
+            border-radius: 50%;
+            background: rgba(24, 67, 78, 0.68);
+            position: relative;
+            touch-action: none;
+        }
+        .touch-stick {
+            position: absolute;
+            width: 54px;
+            height: 54px;
+            left: 29px;
+            top: 29px;
+            border-radius: 50%;
+            background: #76d8c3;
+            pointer-events: none;
+            transition: transform 80ms ease-out;
+        }
+        .touch-actions {
+            display: grid;
+            grid-template-columns: repeat(2, 58px);
+            gap: 10px;
+        }
+        .touch-actions button {
+            width: 58px;
+            height: 58px;
+            border: 1px solid #47717b;
+            border-radius: 50%;
+            background: #176f70;
+            color: #fff;
+            font-weight: 700;
+            touch-action: none;
+        }
+        @media (pointer: coarse), (max-width: 760px) {
+            .touch-controls { display: flex; }
+            .app-shell { padding: 16px 12px max(20px, env(safe-area-inset-bottom)); }
+            .controls-help, .json-input-panel { display: none; }
+            .canvas-frame { padding: 6px; }
+        }
         @media (max-width: 760px) {
             .engine-header {
                 flex-direction: column;
@@ -268,6 +320,19 @@
         <div class="canvas-frame">
             <canvas id="game-canvas"></canvas>
         </div>
+        <div id="touch-controls" class="touch-controls" aria-label="Touch controls">
+            <div class="touch-joystick" data-touch-joystick aria-label="Movement joystick">
+                <div class="touch-stick" data-touch-stick></div>
+            </div>
+            <div class="touch-actions" aria-label="Game actions">
+                <button type="button" data-touch-action="jump" aria-label="Jump">JUMP</button>
+                <button type="button" data-touch-action="fire" aria-label="Fire">FIRE</button>
+                <button type="button" data-touch-action="melee" aria-label="Melee">HIT</button>
+                <button type="button" data-touch-action="interact" aria-label="Interact">USE</button>
+                <button type="button" data-touch-action="dash" data-touch-requires="dash" aria-label="Dash">DASH</button>
+                <button type="button" data-touch-action="switchWeapon" data-touch-requires="missiles" aria-label="Switch weapon">WEAPON</button>
+            </div>
+        </div>
 
         <div class="json-input-panel">
             <label for="json-input">Paste project or level JSON</label>
@@ -280,6 +345,7 @@
 
     <script type="module">
         import Engine from './engine.js';
+        import TouchInput from './platform/touchInput.js';
         import { getSampleProjectData } from '../shared/sampleGameData.js';
 
         const canvas = document.getElementById('game-canvas');
@@ -321,6 +387,8 @@
         const difficultyOption = document.getElementById('setting-difficulty');
         const localeOption = document.getElementById('setting-locale');
         const engine = new Engine(canvas);
+        const touchInput = new TouchInput(document.getElementById('touch-controls'));
+        engine.setTouchInput(touchInput);
 
         function showStatus(message) {
             status.textContent = message;
@@ -402,6 +470,15 @@
             });
         }
 
+        function syncTouchControls() {
+            const abilities = engine.runtimeSaveData?.abilities || {};
+            document.querySelectorAll('[data-touch-requires]').forEach((button) => {
+                const available = Boolean(abilities[button.dataset.touchRequires]);
+                button.hidden = !available;
+                button.disabled = !available;
+            });
+        }
+
         aimAssistOption.addEventListener('change', () => {
             engine.setAimAssist(aimAssistOption.checked);
             showStatus(`Aim assist ${aimAssistOption.checked ? 'enabled' : 'disabled'}. Save progress to keep this setting.`);
@@ -441,6 +518,7 @@
                 syncDifficultyOption();
                 syncLocaleOption();
                 syncAudioOptions();
+                syncTouchControls();
                 engine.start();
                 pauseButton.textContent = 'Pause';
                 settingsPanel.style.display = 'none';
@@ -525,6 +603,7 @@
                 syncDifficultyOption();
                 syncLocaleOption();
                 syncAudioOptions();
+                syncTouchControls();
                 engine.start();
                 pauseButton.textContent = 'Pause';
                 settingsPanel.style.display = 'none';
@@ -607,6 +686,7 @@
         if (playtestSaveData) {
             try {
                 engine.loadSaveData(playtestSaveData);
+                syncTouchControls();
                 showStatus(`Playtesting "${playtestName}" from a checkpoint.`);
             } catch (error) {
                 showStatus(`Playtest save could not be restored: ${error.message}`);
@@ -619,7 +699,14 @@
                 // Ignore unavailable storage while closing the page.
             }
             engine.destroy();
+            touchInput.destroy();
         });
+
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('../sw.js').catch(() => {
+                showStatus('Offline app caching is unavailable in this browser.');
+            });
+        }
     </script>
 </body>
 </html>
