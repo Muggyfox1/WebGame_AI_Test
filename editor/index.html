@@ -46,6 +46,9 @@
               <button type="button" class="tool-button" data-tool="upgrade" aria-pressed="false">Upgrade</button>
               <button type="button" class="tool-button" data-tool="switch" aria-pressed="false">Switch</button>
               <button type="button" class="tool-button" data-tool="door" aria-pressed="false">Door</button>
+              <button type="button" class="tool-button" data-tool="interactable" aria-pressed="false">Terminal</button>
+              <button type="button" class="tool-button" data-tool="checkpoint" aria-pressed="false">Checkpoint</button>
+              <button type="button" class="tool-button" data-tool="hazard" aria-pressed="false">Hazard</button>
             </div>
             <p class="active-tool-readout" aria-live="polite">
               Active tool <strong id="active-tool-name">Select</strong>
@@ -68,6 +71,15 @@
               <button id="undo-button" type="button" title="Undo (Ctrl+Z)" disabled>Undo</button>
               <button id="redo-button" type="button" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
               <button id="refresh-preview-button" type="button">Refresh</button>
+              <label class="playtest-option" for="playtest-spawn-mode">Spawn
+                <select id="playtest-spawn-mode" aria-label="Playtest spawn mode">
+                  <option value="entry-point">Selected entry</option>
+                  <option value="checkpoint">Checkpoint</option>
+                </select>
+              </label>
+              <label class="playtest-option" id="playtest-checkpoint-wrapper" for="playtest-checkpoint" hidden>Checkpoint
+                <select id="playtest-checkpoint" aria-label="Playtest checkpoint"></select>
+              </label>
               <button id="playtest-button" type="button" class="primary-button">Playtest</button>
             </div>
           </div>
@@ -252,6 +264,31 @@
                 <label>Destination room <select id="door-target-scene"></select></label>
                 <label>Destination entry <select id="door-target-entry"></select></label>
                 <label>Door health <input id="door-health" type="number" min="1" step="1" /></label>
+              </fieldset>
+              <fieldset class="entity-property-group" data-entity-group="interactable" hidden>
+                <legend>Interaction settings</legend>
+                <label>Name <input id="interactable-name" type="text" maxlength="80" /></label>
+                <label>Type <select id="interactable-type">
+                  <option value="terminal">Terminal</option>
+                  <option value="sign">Sign</option>
+                </select></label>
+                <label>Message <input id="interactable-message" type="text" maxlength="240" /></label>
+                <label>Range <input id="interactable-range" type="number" min="1" step="1" /></label>
+                <label>Actions (JSON array)
+                  <textarea id="interactable-actions" rows="5" spellcheck="false"></textarea>
+                </label>
+                <label>Hints (JSON array)
+                  <textarea id="interactable-hints" rows="4" spellcheck="false"></textarea>
+                </label>
+              </fieldset>
+              <fieldset class="entity-property-group" data-entity-group="hazard" hidden>
+                <legend>Hazard settings</legend>
+                <label>Type <select id="hazard-type">
+                  <option value="spikes">Spikes</option>
+                  <option value="laser">Laser</option>
+                  <option value="heat">Heat</option>
+                </select></label>
+                <label>Damage <input id="hazard-damage" type="number" min="1" step="1" /></label>
               </fieldset>
               <button type="submit">Apply properties</button>
             </form>

@@ -1,39 +1,36 @@
 # Active Work Queue
 
-## Current State
+## Current foundation
 
-- Versioned project/scene data with legacy-level migration, stable IDs, start-scene selection, and entry points.
-- Editor scene creation/duplication/rename/delete, start-scene selection, entry-point editing, goal-transition authoring, object inspection, validation, undo/redo, import/export, and playtest handoff.
-- A purpose-built side-scrolling metroidvania runtime: gravity, collisions, buffered jump, facing, projectiles, patrol enemies, contact damage, knockback, invulnerability, health/death recovery, and health pickups.
-- Collectible missile launcher and Double Jump upgrades that unlock weapon and movement abilities.
-- Two connected sample rooms with validated breakable doors, persistent enemy/pickup/switch/door/ability state, health and position saves, and automated traversal/combat/puzzle tests.
-- A retained top-down controller and legacy overlap-trigger transitions for backward compatibility.
+- Versioned project/scene data, stable IDs, legacy-level migration, and a retained top-down controller.
+- Platformer runtime with collision, buffered jumping, coyote time, variable jump height, ledge grab/climb, combat, projectiles, and persistent ability progression.
+- Configurable ground/air acceleration, one-way/drop-through platforms, wall slide/jump, Dash and Grapple abilities, bounded moving platforms, environmental zones, hazards, and camera scrolling.
+- Interactable save stations, map markers/reveal rules, and persistent key/world-flag collectibles.
+- Interact-to-activate upgrade stations with ability eligibility and persistent tutorial flags; per-entity death-reset policies.
+- Weight-sensitive pressure plates and pushable blocks with collision-safe movement and linked door gates.
+- Facing/range-aware signs and terminals with safe ordered flag/message/door/switch actions, plus editor placement and property controls.
+- Persistent remappable keyboard controls and a save-backed progression overlay for abilities, milestones, health, and room discovery.
+- Standard gamepad axes, D-pad, and action buttons in both controller modes, with disconnect/reconnect handling.
+- Save-backed reduced-motion, reduced-flash, high-contrast HUD, screen-shake, and difficulty preferences; audio settings remain open.
+- Configurable, persisted aim assistance for visible targets within an authored runtime cone/range.
+- Checkpoint activation/respawn, save/restore of checkpoint and visited-room state, and a visited-room map overlay.
+- Seven connected sample rooms: the Grotto/Foundry adventure plus Coyote-Time, Double-Jump, Combat, Checkpoint, and Ledge Climb gyms.
+- Automated coverage for checkpoints, room discovery, gym access/gates, movement timing, combat, boss phases/telegraphs, puzzle state, and save restoration.
+- Full phased backlog and test targets in [`FEATURE_ROADMAP.md`](FEATURE_ROADMAP.md).
 
-## Completed: Metroidvania Vertical Slice
+## Next implementation priorities
 
-1. Reconfigure the default project as two side-scrolling rooms with original sample content.
-2. Implement and validate room enemies, health pickups, collectible combat upgrades, projectile-activated puzzle switches, and ability-gated doors.
-3. Keep killed enemies, collected pickups/upgrades, activated switches, opened doors, health, and room position in runtime saves.
-4. Support moving through an opened door into its configured room entry point.
-5. Keep existing editor scene workflows, selected-entry playtests, legacy levels, and overlap transitions working.
-6. Cover movement, damage, firing, enemy defeat, healing, upgrade progression, switch puzzles, door destruction, room travel, and save/restore in automated tests.
-
-## Next: Metroidvania Systems
-
-1. Add checkpoints and respawn rules distinct from room entrances.
-2. Add a traversal ability and ability-gated doors with bidirectional backtracking.
-3. Add a room map and visited-room state.
-4. Expand the editor with validated placement and inspection for gameplay entities.
-5. Add bosses, upgrades, and a complete persistent progression loop only after the room/ability/save contracts are tested.
-
-## Later
-
-- Evaluate additional controllers and top-down adventure features separately; metroidvania is the primary runtime direction.
-- Add tile layers, camera scrolling, asset workflows, animation/audio, accessibility, and content diagnostics as the playable world expands.
+1. **Room-scale platforming:** tune slopes against varied sizes and uneven collision seams. Test physics boundaries, collision, and deterministic movement.
+2. **Progression rules:** typed milestone presentation and additional versioned save migrations. Test unlock states and save compatibility.
+3. **Encounters and puzzles:** expand puzzle persistence/reset coverage across broader mechanism combinations and room-travel edge cases. Test deterministic transitions and persistence.
+4. **Editor parity:** author puzzle sequences, visual event actions, and collision layers with validation and playtest coverage; checkpoint spawn playtests plus checkpoints/hazards and interactable action/hint payload editing now have inspector controls.
+5. **Player experience:** continue polish of dialogue presentation and narrative UX hooks.
+6. **Content pipeline and polish:** asset diagnostics, autosave/recovery, debug overlays, localization/audio, and performance budgets.
 
 ## Guardrails
 
 - Keep authored project data separate from mutable runtime save data.
-- Keep the retained top-down controller independent from the metroidvania platformer runtime.
-- Validate imported project data and preserve legacy single-level JSON support.
-- Add tests for each scene, transition, and save behavior before expanding content systems.
+- Preserve the top-down controller and unversioned legacy-level support.
+- Validate imported project data and reject invalid references explicitly.
+- Every roadmap item must land with its documented automated test before being marked complete.
+- Grow the sample project as a playable test fixture; gym rooms should exercise mechanics without blocking the main adventure route.
