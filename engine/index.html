@@ -127,6 +127,9 @@
             display: flex;
             gap: 8px;
         }
+        .surface-controls #pause-game {
+            background: rgba(23, 111, 112, 0.94);
+        }
         .surface-controls button {
             border: 1px solid #47717b;
             border-radius: 999px;
@@ -257,7 +260,7 @@
         .touch-controls {
             display: none;
             justify-content: space-between;
-            align-items: end;
+            align-items: center;
             gap: 20px;
             padding: 18px max(12px, env(safe-area-inset-left)) max(18px, env(safe-area-inset-bottom));
             user-select: none;
@@ -297,7 +300,7 @@
         }
         .touch-actions {
             display: grid;
-            grid-template-columns: repeat(2, 58px);
+            grid-template-columns: repeat(3, 58px);
             gap: 10px;
         }
         .touch-actions button {
@@ -315,6 +318,50 @@
             .app-shell { padding: 16px 12px max(20px, env(safe-area-inset-bottom)); }
             .controls-help, .json-input-panel { display: none; }
             .canvas-frame { padding: 6px; }
+        }
+        @media (pointer: coarse) and (orientation: landscape) and (max-width: 900px) {
+            .game-surface {
+                display: grid;
+                grid-template-columns: minmax(132px, auto) minmax(0, 1fr) minmax(154px, auto);
+                grid-template-rows: minmax(0, 1fr);
+                align-items: stretch;
+                gap: 10px;
+            }
+            .canvas-frame {
+                grid-column: 2;
+                grid-row: 1;
+                min-height: 0;
+            }
+            .touch-controls {
+                display: contents;
+            }
+            .touch-joystick {
+                grid-column: 1;
+                grid-row: 1;
+                align-self: center;
+                justify-self: center;
+            }
+            .touch-actions {
+                grid-column: 3;
+                grid-row: 1;
+                align-self: center;
+                justify-self: center;
+            }
+            .touch-actions {
+                grid-template-columns: repeat(2, 58px);
+            }
+            .game-surface:fullscreen {
+                grid-template-columns: minmax(132px, auto) minmax(0, 1fr) minmax(154px, auto);
+                grid-template-rows: minmax(0, 1fr);
+            }
+            .game-surface:fullscreen .canvas-frame {
+                width: auto;
+                height: 100%;
+            }
+            .game-surface:fullscreen[data-touch-capable="true"] .touch-controls {
+                display: contents;
+                position: static;
+            }
         }
         @media (max-width: 760px) {
             .play-layout {
@@ -346,7 +393,6 @@
                 <label for="game-file">Load JSON</label>
                 <input id="game-file" type="file" accept="application/json" />
                 <button id="load-sample" type="button">Load sample data</button>
-                <button id="pause-game" type="button">Pause</button>
                 <button id="restart-game" type="button">Restart</button>
                 <button id="toggle-map" type="button" aria-pressed="false">Map</button>
                 <button id="toggle-progression" type="button" aria-pressed="false">Progress</button>
@@ -424,6 +470,7 @@
         <div class="play-layout">
         <div id="game-surface" class="game-surface">
             <div class="surface-controls" aria-label="Game display controls">
+                <button id="pause-game" type="button">Pause</button>
                 <button id="enter-fullscreen" class="enter-fullscreen" type="button">Full screen</button>
                 <button id="exit-fullscreen" class="exit-fullscreen" type="button">Exit full screen</button>
             </div>
@@ -465,6 +512,8 @@
 
         const canvas = document.getElementById('game-canvas');
         const gameSurface = document.getElementById('game-surface');
+        const canvasFrame = gameSurface.querySelector('.canvas-frame');
+        const touchControls = document.getElementById('touch-controls');
         const gameSidebar = document.getElementById('game-sidebar');
         const enterFullscreenButton = document.getElementById('enter-fullscreen');
         const exitFullscreenButton = document.getElementById('exit-fullscreen');
@@ -516,14 +565,22 @@
 
         function fitCanvasToSurface() {
             if (!canvas.width || !canvas.height) return;
-            const controlsHeight = gameSurface.matches(':fullscreen') && touchCapable
-                ? (document.getElementById('touch-controls')?.getBoundingClientRect().height || 0)
+            const fullscreen = gameSurface.matches(':fullscreen');
+            const landscapeTouchLayout = touchCapable
+                && window.matchMedia?.('(orientation: landscape) and (max-width: 900px)').matches;
+            const controlsHeight = fullscreen && touchCapable && !landscapeTouchLayout
+                ? (touchControls?.getBoundingClientRect().height || 0)
                 : 0;
-            const bounds = gameSurface.matches(':fullscreen')
-                ? { width: window.innerWidth, height: Math.max(0, window.innerHeight - controlsHeight) }
+            const bounds = canvasFrame
+                ? {
+                    width: canvasFrame.clientWidth,
+                    height: Math.max(0, canvasFrame.clientHeight - controlsHeight)
+                }
                 : {
                     width: gameSurface.clientWidth,
-                    height: Math.max(0, window.innerHeight - gameSurface.getBoundingClientRect().top - 24)
+                    height: fullscreen
+                        ? Math.max(0, window.innerHeight - controlsHeight)
+                        : Math.max(0, window.innerHeight - gameSurface.getBoundingClientRect().top - 24)
                 };
             const size = getCanvasDisplaySize(canvas, bounds);
             canvas.style.width = `${size.width}px`;
@@ -707,6 +764,7 @@
         pauseButton.addEventListener('click', () => {
             const state = engine.togglePause();
             if (state === 'paused') {
+                touchInput.reset();
                 pauseButton.textContent = 'Resume';
                 showStatus('Game paused.');
             } else if (state === 'running') {

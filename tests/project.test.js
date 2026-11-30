@@ -2569,6 +2569,26 @@ test('touch input is consumed by platformer actions and canvas view selection st
   engine.destroy();
 });
 
+test('engine touch controls provide in-canvas pause and phone orientation layouts', () => {
+  const engineHtml = readFileSync(new URL('../engine/index.html', import.meta.url), 'utf8');
+  assert.match(
+    engineHtml,
+    /<div class="surface-controls"[^>]*>[\s\S]*id="pause-game"[^>]*>Pause<\/button>/
+  );
+  assert.match(
+    engineHtml,
+    /@media \(pointer: coarse\) and \(orientation: landscape\) and \(max-width: 900px\)/
+  );
+  assert.match(
+    engineHtml,
+    /grid-template-columns: minmax\(132px, auto\) minmax\(0, 1fr\) minmax\(154px, auto\);/
+  );
+  assert.match(engineHtml, /\.touch-controls \{[\s\S]*display: contents;/);
+  assert.match(engineHtml, /\.touch-joystick \{[\s\S]*grid-column: 1;/);
+  assert.match(engineHtml, /\.touch-actions \{[\s\S]*grid-column: 3;/);
+  assert.match(engineHtml, /const landscapeTouchLayout = touchCapable/);
+});
+
 test('PWA precache includes every engine runtime module import', () => {
   const serviceWorker = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
   [
