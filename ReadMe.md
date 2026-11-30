@@ -30,6 +30,7 @@ The runtime is organized around native ES modules: `engine/engine.js` coordinate
 - **Notifications:** room discoveries, upgrades, and collectibles emit one-time notifications that can be dismissed without changing progression state.
 - **Gamepad:** standard left-stick/D-pad movement, A jump, X fire, B melee, Y weapon switch, LB dash, RB grapple, and Start interact are supported.
 - **Touch:** on phones and tablets, use the virtual joystick and the action buttons below the canvas. Touch controls use pointer capture and safe-area spacing and are hidden on fine-pointer desktop layouts.
+- **Full screen:** use the **Full screen** button above the game canvas. On mobile, landscape orientation provides the most room for the canvas and touch controls; use **Exit full screen** or the browser back gesture to leave it.
 - **Accessibility:** open **Accessibility** for reduced motion, reduced flashing, high-contrast HUD, and screen-shake toggles; save progress to retain the choices.
 - **Difficulty:** open **Gameplay settings** to switch Easy / Normal / Hard damage scaling; save progress to persist it.
 - **Aim assist:** enable **Gameplay settings → Aim assist** to direct shots toward the nearest visible enemy within the saved cone and range.

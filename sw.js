@@ -10,6 +10,7 @@ const ASSETS = [
   './engine/mapProgression.js',
   './engine/saveState.js',
   './engine/platform/touchInput.js',
+  './engine/platform/fullscreen.js',
   './engine/rendering/canvasViewport.js',
   './engine/controllers/keyboardTopDownController.js',
   './engine/controllers/platformerController.js',

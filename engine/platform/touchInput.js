@@ -21,6 +21,7 @@ export default class TouchInput {
         this.joystick?.addEventListener('pointermove', this.boundMove);
         this.joystick?.addEventListener('pointerup', this.boundEnd);
         this.joystick?.addEventListener('pointercancel', this.boundEnd);
+        this.joystick?.addEventListener('lostpointercapture', this.boundEnd);
         root?.querySelectorAll('[data-touch-action]').forEach((button) => {
             const action = button.dataset.touchAction;
             if (!Object.hasOwn(this.actions, action)) return;

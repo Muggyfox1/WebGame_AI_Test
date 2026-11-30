@@ -10,7 +10,8 @@ import {
   normalizeRuntimeSaveData,
   validateProjectData
 } from '../shared/projectSchema.js';
-import { getCanvasView } from '../engine/rendering/canvasViewport.js';
+import { getCanvasDisplaySize, getCanvasView } from '../engine/rendering/canvasViewport.js';
+import { isFullscreenSupported } from '../engine/platform/fullscreen.js';
 
 globalThis.window = new EventTarget();
 globalThis.HTMLElement = class HTMLElement {};
@@ -2558,6 +2559,13 @@ test('touch input is consumed by platformer actions and canvas view selection st
     viewport: { width: 10, height: 20 },
     camera: { width: 30, height: 40 }
   }, 'platformer').width, 30);
+  assert.deepEqual(getCanvasDisplaySize({ width: 640, height: 360 }, { width: 1280, height: 600 }), {
+    width: 1066,
+    height: 600,
+    scale: 600 / 360
+  });
+  assert.equal(isFullscreenSupported({ requestFullscreen() {} }, { exitFullscreen() {} }), true);
+  assert.equal(isFullscreenSupported({}, { exitFullscreen() {} }), false);
   engine.destroy();
 });
 
@@ -2569,6 +2577,7 @@ test('PWA precache includes every engine runtime module import', () => {
     './engine/mapProgression.js',
     './engine/saveState.js',
     './engine/platform/touchInput.js',
+    './engine/platform/fullscreen.js',
     './engine/rendering/canvasViewport.js',
     './engine/controllers/keyboardTopDownController.js',
     './engine/controllers/platformerController.js',

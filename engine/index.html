@@ -69,18 +69,58 @@
         .controls input[type="file"] {
             display: none;
         }
+        .game-surface {
+            position: relative;
+            min-width: 0;
+        }
         .canvas-frame {
             border-radius: 12px;
             border: 1px solid #324c5d;
             background: #0d1926;
             padding: 14px;
             box-shadow: 0 20px 60px rgba(0, 0, 0, 0.32);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 180px;
+            overflow: hidden;
+        }
+        .game-surface:fullscreen {
+            width: 100vw;
+            height: 100vh;
+            background: #09121e;
+        }
+        .game-surface:fullscreen .canvas-frame {
+            width: 100%;
+            height: 100%;
+            padding: 0;
+            border: 0;
+            border-radius: 0;
+            box-shadow: none;
+        }
+        .surface-controls {
+            position: absolute;
+            z-index: 3;
+            top: 12px;
+            right: 12px;
+            display: flex;
+            gap: 8px;
+        }
+        .surface-controls button {
+            border: 1px solid #47717b;
+            border-radius: 999px;
+            padding: 8px 12px;
+            background: rgba(8, 17, 28, 0.82);
+            color: #fff;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .game-surface:not(:fullscreen) .surface-controls .exit-fullscreen {
+            display: none;
         }
         canvas {
             display: block;
-            max-width: 100%;
-            height: auto;
-            margin: 0 auto;
+            flex: 0 0 auto;
             background: #101b2a;
             border-radius: 5px;
             image-rendering: pixelated;
@@ -179,6 +219,18 @@
             padding: 18px max(12px, env(safe-area-inset-left)) max(18px, env(safe-area-inset-bottom));
             user-select: none;
             touch-action: none;
+        }
+        .game-surface:fullscreen[data-touch-capable="true"] .touch-controls {
+            display: flex;
+            position: absolute;
+            z-index: 2;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            pointer-events: none;
+        }
+        .game-surface:fullscreen[data-touch-capable="true"] .touch-controls > * {
+            pointer-events: auto;
         }
         .touch-joystick {
             width: 112px;
@@ -317,12 +369,18 @@
             </div>
         </details>
         </div>
-        <div class="canvas-frame">
-            <canvas id="game-canvas"></canvas>
-        </div>
-        <div id="touch-controls" class="touch-controls" aria-label="Touch controls">
+        <div id="game-surface" class="game-surface">
+            <div class="surface-controls" aria-label="Game display controls">
+                <button id="enter-fullscreen" class="enter-fullscreen" type="button">Full screen</button>
+                <button id="exit-fullscreen" class="exit-fullscreen" type="button">Exit full screen</button>
+            </div>
+            <div class="canvas-frame">
+                <canvas id="game-canvas"></canvas>
+            </div>
+            <div id="touch-controls" class="touch-controls" aria-label="Touch controls">
             <div class="touch-joystick" data-touch-joystick aria-label="Movement joystick">
                 <div class="touch-stick" data-touch-stick></div>
+                </div>
             </div>
             <div class="touch-actions" aria-label="Game actions">
                 <button type="button" data-touch-action="jump" aria-label="Jump">JUMP</button>
@@ -345,10 +403,15 @@
 
     <script type="module">
         import Engine from './engine.js';
+        import { getCanvasDisplaySize } from './rendering/canvasViewport.js';
+        import { isFullscreen, isFullscreenSupported, toggleFullscreen } from './platform/fullscreen.js';
         import TouchInput from './platform/touchInput.js';
         import { getSampleProjectData } from '../shared/sampleGameData.js';
 
         const canvas = document.getElementById('game-canvas');
+        const gameSurface = document.getElementById('game-surface');
+        const enterFullscreenButton = document.getElementById('enter-fullscreen');
+        const exitFullscreenButton = document.getElementById('exit-fullscreen');
         const status = document.getElementById('status');
         const fileInput = document.getElementById('game-file');
         const sampleButton = document.getElementById('load-sample');
@@ -389,6 +452,57 @@
         const engine = new Engine(canvas);
         const touchInput = new TouchInput(document.getElementById('touch-controls'));
         engine.setTouchInput(touchInput);
+        const touchCapable = window.matchMedia?.('(pointer: coarse)').matches
+            || window.matchMedia?.('(max-width: 760px)').matches;
+        gameSurface.dataset.touchCapable = String(Boolean(touchCapable));
+
+        function fitCanvasToSurface() {
+            if (!canvas.width || !canvas.height) return;
+            const controlsHeight = gameSurface.matches(':fullscreen') && touchCapable
+                ? (document.getElementById('touch-controls')?.getBoundingClientRect().height || 0)
+                : 0;
+            const bounds = gameSurface.matches(':fullscreen')
+                ? { width: window.innerWidth, height: Math.max(0, window.innerHeight - controlsHeight) }
+                : {
+                    width: gameSurface.clientWidth,
+                    height: Math.max(0, window.innerHeight - gameSurface.getBoundingClientRect().top - 24)
+                };
+            const size = getCanvasDisplaySize(canvas, bounds);
+            canvas.style.width = `${size.width}px`;
+            canvas.style.height = `${size.height}px`;
+        }
+
+        function syncFullscreenControls() {
+            const fullscreen = isFullscreen(gameSurface);
+            enterFullscreenButton.hidden = fullscreen;
+            exitFullscreenButton.hidden = !fullscreen;
+            enterFullscreenButton.disabled = !isFullscreenSupported(gameSurface);
+            enterFullscreenButton.title = enterFullscreenButton.disabled
+                ? 'Fullscreen is not supported in this browser'
+                : 'Enter fullscreen';
+            fitCanvasToSurface();
+        }
+
+        async function changeFullscreen() {
+            try {
+                await toggleFullscreen(gameSurface);
+            } catch (error) {
+                showStatus(`Could not change fullscreen mode: ${error.message}`);
+            }
+        }
+
+        enterFullscreenButton.addEventListener('click', changeFullscreen);
+        exitFullscreenButton.addEventListener('click', changeFullscreen);
+        document.addEventListener('fullscreenchange', () => {
+            touchInput.reset();
+            syncFullscreenControls();
+        });
+        document.addEventListener('fullscreenerror', () => showStatus('Fullscreen mode is unavailable.'));
+        window.addEventListener('resize', fitCanvasToSurface);
+        window.addEventListener('orientationchange', fitCanvasToSurface);
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden) touchInput.reset();
+        });
 
         function showStatus(message) {
             status.textContent = message;
@@ -519,6 +633,7 @@
                 syncLocaleOption();
                 syncAudioOptions();
                 syncTouchControls();
+                fitCanvasToSurface();
                 engine.start();
                 pauseButton.textContent = 'Pause';
                 settingsPanel.style.display = 'none';
@@ -604,6 +719,7 @@
                 syncLocaleOption();
                 syncAudioOptions();
                 syncTouchControls();
+                fitCanvasToSurface();
                 engine.start();
                 pauseButton.textContent = 'Pause';
                 settingsPanel.style.display = 'none';
@@ -687,6 +803,7 @@
             try {
                 engine.loadSaveData(playtestSaveData);
                 syncTouchControls();
+                fitCanvasToSurface();
                 showStatus(`Playtesting "${playtestName}" from a checkpoint.`);
             } catch (error) {
                 showStatus(`Playtest save could not be restored: ${error.message}`);
@@ -707,6 +824,7 @@
                 showStatus('Offline app caching is unavailable in this browser.');
             });
         }
+        syncFullscreenControls();
     </script>
 </body>
 </html>
