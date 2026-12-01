@@ -2579,8 +2579,12 @@ test('engine touch controls provide in-canvas pause and phone orientation layout
   );
   assert.match(engineHtml, /id="game-menu-toggle"[^>]*aria-controls="game-menu"/);
   assert.match(engineHtml, /id="game-menu"[^>]*hidden/);
+  assert.match(engineHtml, /id="toggle-status"[^>]*aria-pressed="false">Show Log/);
   assert.match(engineApp, /gameMenuContent\.append\([\s\S]*document\.querySelector\('\.engine-header \.controls'\)/);
   assert.match(engineApp, /function setMenuOpen\(open\)/);
+  assert.match(engineApp, /function syncStatusVisibility\(\)/);
+  assert.match(engineApp, /canvasFrame\.clientHeight - controlsHeight - statusHeight/);
+  assert.match(engineStyles, /\.canvas-frame\.has-status/);
   assert.match(
     engineStyles,
     /@media \(pointer: coarse\) and \(orientation: landscape\) and \(max-width: 900px\)/

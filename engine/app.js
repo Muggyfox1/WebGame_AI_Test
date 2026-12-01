@@ -22,6 +22,7 @@
         const mapButton = document.getElementById('toggle-map');
         const progressionButton = document.getElementById('toggle-progression');
         const settingsButton = document.getElementById('toggle-settings');
+        const statusToggleButton = document.getElementById('toggle-status');
         const settingsPanel = document.getElementById('settings-panel');
         const saveButton = document.getElementById('save-progress');
         const loadProgressButton = document.getElementById('load-progress');
@@ -73,6 +74,8 @@
             </div>`;
         gameMenuContent.append(metricsPanel);
         canvasFrame.append(status);
+        let statusVisible = false;
+        status.hidden = true;
         const touchCapable = window.matchMedia?.('(pointer: coarse)').matches
             || window.matchMedia?.('(max-width: 760px)').matches;
         gameSurface.dataset.touchCapable = String(Boolean(touchCapable));
@@ -85,10 +88,13 @@
             const controlsHeight = fullscreen && touchCapable && !landscapeTouchLayout
                 ? (touchControls?.getBoundingClientRect().height || 0)
                 : 0;
+            const statusHeight = statusVisible
+                ? (status.getBoundingClientRect().height || 0) + 12
+                : 0;
             const bounds = canvasFrame
                 ? {
                     width: canvasFrame.clientWidth,
-                    height: Math.max(0, canvasFrame.clientHeight - controlsHeight)
+                    height: Math.max(0, canvasFrame.clientHeight - controlsHeight - statusHeight)
                 }
                 : {
                     width: gameSurface.clientWidth,
@@ -136,6 +142,19 @@
         function showStatus(message) {
             status.textContent = message;
         }
+
+        function syncStatusVisibility() {
+            status.hidden = !statusVisible;
+            statusToggleButton.setAttribute('aria-pressed', String(statusVisible));
+            statusToggleButton.textContent = statusVisible ? 'Hide Log' : 'Show Log';
+            canvasFrame.classList.toggle('has-status', statusVisible);
+            fitCanvasToSurface();
+        }
+
+        statusToggleButton.addEventListener('click', () => {
+            statusVisible = !statusVisible;
+            syncStatusVisibility();
+        });
 
         function setMenuOpen(open) {
             gameMenu.hidden = !open;
