@@ -36,15 +36,7 @@
             flex-wrap: wrap;
         }
         .play-layout {
-            display: grid;
-            grid-template-columns: minmax(0, 1fr) 220px;
-            gap: 16px;
-            align-items: start;
-        }
-        .game-sidebar {
-            display: flex;
-            flex-direction: column;
-            gap: 12px;
+            display: block;
         }
         .metrics-panel {
             padding: 12px;
@@ -68,18 +60,18 @@
         }
         .runtime-metrics span { display: flex; justify-content: space-between; gap: 6px; }
         .runtime-metrics strong { color: #bde8df; font-variant-numeric: tabular-nums; }
-        .game-sidebar .controls {
+        .game-menu .controls {
             display: grid;
-            grid-template-columns: 1fr;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
             gap: 8px;
             padding: 12px;
             border: 1px solid #293e50;
             border-radius: 12px;
             background: #101b29;
         }
-        .game-sidebar .controls button,
-        .game-sidebar .controls label,
-        .game-sidebar .controls .nav-link {
+        .game-menu .controls button,
+        .game-menu .controls label,
+        .game-menu .controls .nav-link {
             text-align: center;
         }
         .controls button,
@@ -108,6 +100,7 @@
             min-width: 0;
         }
         .canvas-frame {
+            position: relative;
             border-radius: 12px;
             border: 1px solid #324c5d;
             background: #0d1926;
@@ -152,6 +145,48 @@
             font-weight: 700;
             cursor: pointer;
         }
+        .game-menu {
+            position: absolute;
+            z-index: 5;
+            top: 56px;
+            right: 12px;
+            width: min(440px, calc(100% - 24px));
+            max-height: calc(100% - 72px);
+            overflow: auto;
+            padding: 14px;
+            border: 1px solid #47717b;
+            border-radius: 12px;
+            background: rgba(9, 18, 30, 0.97);
+            box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+        }
+        .game-menu-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 12px;
+        }
+        .game-menu-header h2 {
+            margin: 0;
+            color: #d7e9ec;
+            font-size: 1rem;
+        }
+        .game-menu-header button,
+        .game-menu .metrics-panel {
+            border: 1px solid #293e50;
+            border-radius: 8px;
+            background: #101b29;
+            color: #d7e9ec;
+        }
+        .game-menu-header button {
+            padding: 7px 10px;
+            cursor: pointer;
+        }
+        .game-menu-content {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
         .game-surface:not(:fullscreen) .surface-controls .exit-fullscreen {
             display: none;
         }
@@ -163,7 +198,6 @@
             image-rendering: pixelated;
         }
         .json-input-panel {
-            margin-top: 16px;
             padding: 16px;
             background: #101b29;
             border: 1px solid #293e50;
@@ -173,6 +207,7 @@
             gap: 8px;
             display: none;
         }
+        .game-menu .json-input-panel { display: flex; }
         .json-input-panel label {
             font-weight: 600;
             color: #d7e9ec;
@@ -199,7 +234,6 @@
             color: #fff;
         }
         .status-panel {
-            margin-top: 16px;
             padding: 12px 16px;
             background: #101b29;
             border: 1px solid #293e50;
@@ -216,10 +250,8 @@
             background: rgba(16, 27, 41, 0.84);
         }
         #settings-panel {
-            position: absolute;
-            z-index: 4;
-            inset: 56px 16px auto;
-            max-height: calc(100% - 72px);
+            position: static;
+            max-height: none;
             overflow: auto;
             padding: 12px;
             border: 1px solid #47717b;
@@ -377,13 +409,7 @@
             }
         }
         @media (max-width: 760px) {
-            .play-layout {
-                grid-template-columns: 1fr;
-            }
-            .game-sidebar {
-                order: 2;
-            }
-            .game-sidebar .controls {
+            .game-menu .controls {
                 grid-template-columns: repeat(2, minmax(0, 1fr));
             }
             .engine-header {

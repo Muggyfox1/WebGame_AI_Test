@@ -8,7 +8,10 @@
         const gameSurface = document.getElementById('game-surface');
         const canvasFrame = gameSurface.querySelector('.canvas-frame');
         const touchControls = document.getElementById('touch-controls');
-        const gameSidebar = document.getElementById('game-sidebar');
+        const gameMenu = document.getElementById('game-menu');
+        const gameMenuContent = document.getElementById('game-menu-content');
+        const menuToggle = document.getElementById('game-menu-toggle');
+        const closeMenuButton = document.getElementById('close-game-menu');
         const enterFullscreenButton = document.getElementById('enter-fullscreen');
         const exitFullscreenButton = document.getElementById('exit-fullscreen');
         const status = document.getElementById('status');
@@ -24,6 +27,7 @@
         const loadProgressButton = document.getElementById('load-progress');
         const jsonTextButton = document.getElementById('load-json-text');
         const jsonTextInput = document.getElementById('json-input');
+        const jsonInputPanel = document.getElementById('json-input-panel');
         const keyBindingGrid = document.getElementById('key-binding-grid');
         const accessibilityOptions = {
             reducedMotion: document.getElementById('setting-reduced-motion'),
@@ -51,7 +55,11 @@
         const engine = new Engine(canvas);
         const touchInput = new TouchInput(document.getElementById('touch-controls'));
         engine.setTouchInput(touchInput);
-        gameSidebar.append(document.querySelector('.engine-header .controls'));
+        gameMenuContent.append(
+            document.querySelector('.engine-header .controls'),
+            settingsPanel,
+            jsonInputPanel
+        );
         const metricsPanel = document.createElement('details');
         metricsPanel.className = 'metrics-panel';
         metricsPanel.open = true;
@@ -63,8 +71,8 @@
                 <span>Entities <strong id="runtime-metric-entities">0</strong></span>
                 <span>Scene <strong id="runtime-metric-scene">-</strong></span>
             </div>`;
-        gameSidebar.append(metricsPanel);
-        gameSurface.append(settingsPanel, status);
+        gameMenuContent.append(metricsPanel);
+        canvasFrame.append(status);
         const touchCapable = window.matchMedia?.('(pointer: coarse)').matches
             || window.matchMedia?.('(max-width: 760px)').matches;
         gameSurface.dataset.touchCapable = String(Boolean(touchCapable));
@@ -128,6 +136,16 @@
         function showStatus(message) {
             status.textContent = message;
         }
+
+        function setMenuOpen(open) {
+            gameMenu.hidden = !open;
+            menuToggle.setAttribute('aria-expanded', String(open));
+            if (open) closeMenuButton.focus();
+            else menuToggle.focus();
+        }
+
+        menuToggle.addEventListener('click', () => setMenuOpen(gameMenu.hidden));
+        closeMenuButton.addEventListener('click', () => setMenuOpen(false));
 
         function updateRuntimeMetrics() {
             const metrics = engine.getPerformanceMetrics();
@@ -269,6 +287,7 @@
                 pauseButton.textContent = 'Pause';
                 settingsPanel.style.display = 'none';
                 settingsButton.setAttribute('aria-pressed', 'false');
+                setMenuOpen(false);
                 showStatus(label);
                 return true;
             } catch (error) {
@@ -298,12 +317,17 @@
                     || (target.tagName === 'INPUT' && textInputTypes.includes(target.type)));
             if (event.key !== 'Escape' || event.defaultPrevented || isEditable) return;
             event.preventDefault();
-            pauseButton.click();
+            if (!gameMenu.hidden) {
+                setMenuOpen(false);
+            } else {
+                pauseButton.click();
+            }
         });
 
         restartButton.addEventListener('click', () => {
             engine.restart();
             pauseButton.textContent = 'Pause';
+            setMenuOpen(false);
             showStatus('Level restarted.');
         });
 
@@ -311,6 +335,7 @@
             const isVisible = engine.toggleMap();
             mapButton.setAttribute('aria-pressed', String(isVisible));
             progressionButton.setAttribute('aria-pressed', 'false');
+            setMenuOpen(false);
             showStatus(isVisible ? 'Map opened. Showing explored rooms.' : 'Map closed.');
         });
 
@@ -318,9 +343,11 @@
             const isVisible = engine.toggleProgression();
             progressionButton.setAttribute('aria-pressed', String(isVisible));
             mapButton.setAttribute('aria-pressed', 'false');
+            setMenuOpen(false);
             showStatus(isVisible ? 'Progression opened.' : 'Progression closed.');
         });
         settingsButton.addEventListener('click', () => {
+            if (gameMenu.hidden) setMenuOpen(true);
             const opened = engine.toggleSettingsMenu();
             settingsPanel.style.display = engine.settingsMenuVisible ? 'block' : 'none';
             settingsButton.setAttribute('aria-pressed', String(engine.settingsMenuVisible));
@@ -335,6 +362,7 @@
         saveButton.addEventListener('click', () => {
             try {
                 const save = engine.saveToStorage();
+                setMenuOpen(false);
                 showStatus(`Progress saved in "${save.currentSceneId}".`);
             } catch (error) {
                 showStatus(`Could not save progress: ${error.message}`);
@@ -356,6 +384,7 @@
                 pauseButton.textContent = 'Pause';
                 settingsPanel.style.display = 'none';
                 settingsButton.setAttribute('aria-pressed', 'false');
+                setMenuOpen(false);
                 showStatus(`Restored progress in "${save.currentSceneId}".`);
             } catch (error) {
                 showStatus(`Could not restore progress: ${error.message}`);

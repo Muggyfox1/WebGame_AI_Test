@@ -2575,8 +2575,12 @@ test('engine touch controls provide in-canvas pause and phone orientation layout
   const engineApp = readFileSync(new URL('../engine/app.js', import.meta.url), 'utf8');
   assert.match(
     engineHtml,
-    /<div class="surface-controls"[^>]*>[\s\S]*id="pause-game"[^>]*>Pause<\/button>/
+    /<div class="canvas-frame">[\s\S]*<div class="surface-controls"[^>]*>[\s\S]*id="pause-game"[^>]*>Pause<\/button>/
   );
+  assert.match(engineHtml, /id="game-menu-toggle"[^>]*aria-controls="game-menu"/);
+  assert.match(engineHtml, /id="game-menu"[^>]*hidden/);
+  assert.match(engineApp, /gameMenuContent\.append\([\s\S]*document\.querySelector\('\.engine-header \.controls'\)/);
+  assert.match(engineApp, /function setMenuOpen\(open\)/);
   assert.match(
     engineStyles,
     /@media \(pointer: coarse\) and \(orientation: landscape\) and \(max-width: 900px\)/
