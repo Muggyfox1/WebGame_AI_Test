@@ -14,6 +14,7 @@ import {
   toolStatusMessage
 } from './toolConfig.js';
 import { buildRoomGraph, layoutRoomGraph } from './worldGraph.js';
+import { createPerformanceMetrics, formatPerformanceMetric } from '../shared/performanceMetrics.js';
 
 const DRAFT_KEY = 'editor-created-level';
 const PLAYTEST_KEY = 'editor-playtest-level';
@@ -50,13 +51,18 @@ export default class Editor {
     this.graphPositions = new Map();
     this.graphDrag = null;
     this.graphSuppressClickUntil = 0;
+    this.metrics = createPerformanceMetrics('editor');
+    this.metricsUiTimer = null;
+    this.gizmos = { grid: true, labels: true, snap: true };
   }
 
   init() {
     this.editTool = 'select';
     this.bindEvents();
+    this.bindGizmoControls();
     this.setTool('select');
     if (!this.restoreDraft()) this.loadSampleLevel();
+    this.metricsUiTimer = window.setInterval?.(() => this.updateMetricsUi(), 500);
   }
 
   bindEvents() {
@@ -89,6 +95,13 @@ export default class Editor {
     });
     document.getElementById('link-goal-button')?.addEventListener('click', () => this.linkGoalToScene());
     document.getElementById('property-form')?.addEventListener('submit', (event) => this.applySelectedProperties(event));
+    document.getElementById('object-search')?.addEventListener('input', () => this.populateObjectSearch());
+    document.getElementById('focus-mode-button')?.addEventListener('click', () => {
+      const root = document.querySelector('.editor-root');
+      const focused = root?.classList.toggle('focus-mode') || false;
+      const button = document.getElementById('focus-mode-button');
+      if (button) button.textContent = focused ? 'Show panels' : 'Focus canvas';
+    });
 
     document.querySelectorAll('[data-tool]').forEach((button) => {
       button.addEventListener('click', () => this.setTool(button.dataset.tool));
@@ -111,6 +124,15 @@ export default class Editor {
     this.canvas?.addEventListener('pointercancel', () => this.finishGesture());
     window.addEventListener('pointerup', () => this.finishGesture());
     window.addEventListener('keydown', (event) => this.handleHistoryShortcut(event));
+  }
+
+  bindGizmoControls() {
+    [['gizmo-grid', 'grid'], ['gizmo-labels', 'labels'], ['gizmo-snap', 'snap']].forEach(([id, key]) => {
+      document.getElementById(id)?.addEventListener('change', (event) => {
+        this.gizmos[key] = event.target.checked;
+        this.renderCurrentLevel();
+      });
+    });
   }
 
   setTool(tool) {
@@ -435,6 +457,7 @@ export default class Editor {
     this.resetHistory();
     this.renderCurrentLevel();
     this.renderPropertyInspector();
+    this.populateObjectSearch();
     this.persistLevel();
   }
 
@@ -953,6 +976,7 @@ export default class Editor {
             selection = { type, index };
             break;
           }
+
         }
         if (selection) break;
       }
@@ -970,6 +994,62 @@ export default class Editor {
     this.renderCurrentLevel();
     this.renderPropertyInspector();
     this.showStatus(selection ? `Selected ${selection.type}.` : 'No object selected.');
+  }
+
+  getSearchableObjects() {
+    if (!this.currentLevel) return [];
+    const result = [
+      { type: 'player', label: 'Player', object: this.currentLevel.player },
+      { type: 'goal', label: 'Goal', object: this.currentLevel.goal }
+    ];
+    const labels = {
+      enemies: 'Enemy', pickups: 'Health pickup', upgrades: 'Upgrade', switches: 'Switch',
+      doors: 'Door', interactables: 'Terminal', checkpoints: 'Checkpoint', hazards: 'Hazard'
+    };
+    Object.entries(labels).forEach(([collection, label]) => {
+      (this.currentLevel.entities?.[collection] || []).forEach((object, index) => {
+        result.push({
+          type: label.toLowerCase().replace(' ', '-'),
+          selectionType: collection.slice(0, -1),
+          label: `${label} ${index + 1}`,
+          object,
+          index
+        });
+      });
+    });
+    return result;
+  }
+
+  populateObjectSearch() {
+    const list = document.getElementById('object-search-results');
+    const query = document.getElementById('object-search')?.value.trim().toLowerCase() || '';
+    if (!list) return;
+    list.replaceChildren();
+    if (!query) return;
+    this.getSearchableObjects()
+      .filter((item) => `${item.label} ${item.object.id || ''} ${item.object.name || ''} ${item.object.abilityId || ''}`
+        .toLowerCase().includes(query))
+      .slice(0, 30)
+      .forEach((item) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.innerHTML = `<strong>${item.label}</strong> ${item.object.id || ''}`;
+        button.addEventListener('click', () => {
+          this.selectedObject = {
+            type: item.selectionType || item.type,
+            ...(item.index === undefined ? {} : { index: item.index })
+          };
+          this.renderCurrentLevel();
+          this.renderPropertyInspector();
+        });
+        list.append(button);
+      });
+    if (!list.children.length) {
+      const empty = document.createElement('span');
+      empty.className = 'tool-hint';
+      empty.textContent = 'No matching objects.';
+      list.append(empty);
+    }
   }
 
   beginGesture(event) {
@@ -1027,12 +1107,14 @@ export default class Editor {
     const tileSize = this.currentLevel.tiles.size;
     const maxX = this.currentLevel.viewport.width - (type === 'player' ? object.size : object.width);
     const maxY = this.currentLevel.viewport.height - (type === 'player' ? object.size : object.height);
-    const x = Math.max(0, Math.min(maxX, this.objectDrag.objectX + Math.round(
-      (point.x - this.objectDrag.startX) / tileSize
-    ) * tileSize));
-    const y = Math.max(0, Math.min(maxY, this.objectDrag.objectY + Math.round(
-      (point.y - this.objectDrag.startY) / tileSize
-    ) * tileSize));
+    const deltaX = point.x - this.objectDrag.startX;
+    const deltaY = point.y - this.objectDrag.startY;
+    const x = Math.max(0, Math.min(maxX, this.objectDrag.objectX + (this.gizmos?.snap !== false
+      ? Math.round(deltaX / tileSize) * tileSize
+      : deltaX)));
+    const y = Math.max(0, Math.min(maxY, this.objectDrag.objectY + (this.gizmos?.snap !== false
+      ? Math.round(deltaY / tileSize) * tileSize
+      : deltaY)));
     const moved = {
       x,
       y,
@@ -1315,6 +1397,8 @@ export default class Editor {
 
   renderCurrentLevel() {
     if (!this.canvas || !this.context || !this.currentLevel) return;
+    this.metrics ||= createPerformanceMetrics('editor');
+    const frameStart = this.metrics.beginFrame();
     const { viewport, player, goal, obstacles, palette, tiles } = this.currentLevel;
     this.canvas.width = viewport.width;
     this.canvas.height = viewport.height;
@@ -1324,13 +1408,13 @@ export default class Editor {
     this.context.fillRect(0, 0, viewport.width, viewport.height);
     this.context.strokeStyle = palette.border;
     this.context.strokeRect(0.5, 0.5, viewport.width - 1, viewport.height - 1);
-    for (let x = 0; x <= tiles.width; x += 1) {
+    if (this.gizmos?.grid !== false) for (let x = 0; x <= tiles.width; x += 1) {
       this.context.beginPath();
       this.context.moveTo(x * tiles.size, 0);
       this.context.lineTo(x * tiles.size, viewport.height);
       this.context.stroke();
     }
-    for (let y = 0; y <= tiles.height; y += 1) {
+    if (this.gizmos?.grid !== false) for (let y = 0; y <= tiles.height; y += 1) {
       this.context.beginPath();
       this.context.moveTo(0, y * tiles.size);
       this.context.lineTo(viewport.width, y * tiles.size);
@@ -1346,7 +1430,7 @@ export default class Editor {
       this.context.strokeStyle = detailColor;
       this.context.lineWidth = 2;
       this.context.strokeRect(entity.x + 2, entity.y + 2, Math.max(1, entity.width - 4), Math.max(1, entity.height - 4));
-      if (entity.width >= 18 && entity.height >= 18) {
+      if (this.gizmos?.labels !== false && entity.width >= 18 && entity.height >= 18) {
         this.context.fillStyle = detailColor;
         this.context.font = 'bold 9px monospace';
         this.context.textAlign = 'center';
@@ -1384,7 +1468,11 @@ export default class Editor {
       drawEntity(item, '#ef5b5b', item.type === 'spikes' ? 'SPIKE' : item.type.toUpperCase(), '#ffe1dc');
     });
     const activeScene = this.getCurrentScene();
-    (activeScene?.entryPoints || []).forEach((entryPoint) => {
+    if (this.gizmos?.labels === false) {
+      this.context.fillStyle = player.color;
+      this.context.fillRect(player.x, player.y, player.size, player.size);
+    }
+    if (this.gizmos?.labels !== false) (activeScene?.entryPoints || []).forEach((entryPoint) => {
       this.context.fillStyle = entryPoint.id === this.currentEntryPointId ? '#78e8d0' : '#a9c5ff';
       this.context.fillRect(entryPoint.x + 2, entryPoint.y - 7, 8, 8);
       this.context.fillStyle = '#e6f4f8';
@@ -1406,6 +1494,19 @@ export default class Editor {
       this.context.strokeRect(rectangle.x + 1, rectangle.y + 1, rectangle.width - 2, rectangle.height - 2);
       this.context.restore();
     }
+    this.metrics.endFrame(frameStart);
+    this.updateMetricsUi();
+  }
+
+  updateMetricsUi() {
+    this.metrics ||= createPerformanceMetrics('editor');
+    if (typeof document === 'undefined') return;
+    const snapshot = this.metrics.snapshot({ objects: this.getSearchableObjects().length + (this.currentLevel?.obstacles?.length || 0), canvas: this.currentLevel?.viewport || {} });
+    const set = (id, value) => { const element = document.getElementById(id); if (element) element.textContent = value; };
+    set('editor-metric-fps', formatPerformanceMetric(snapshot.fps, 0));
+    set('editor-metric-frame', `${formatPerformanceMetric(snapshot.frameMs)} ms`);
+    set('editor-metric-objects', snapshot.objects);
+    set('editor-metric-canvas', `${snapshot.canvas.width || 0} × ${snapshot.canvas.height || 0}`);
   }
 
   getSelectedObject() {

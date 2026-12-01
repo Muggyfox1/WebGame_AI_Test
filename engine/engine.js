@@ -15,6 +15,7 @@ import {
     normalizeProjectData,
     normalizeRuntimeSaveData
 } from '../shared/projectSchema.js';
+import { createPerformanceMetrics } from '../shared/performanceMetrics.js';
 
 const SAVE_KEY_PREFIX = 'game-runtime-save:';
 const ENEMY_INVULNERABILITY = 800;
@@ -89,6 +90,7 @@ export default class Engine {
         this.activeDialogue = null;
         this.suppressNotifications = false;
         this.statusMessage = 'Loading game data...';
+        this.metrics = createPerformanceMetrics('runtime');
     }
 
     syncControllerAbilities() {
@@ -844,11 +846,21 @@ export default class Engine {
             return;
         }
 
+        const frameStart = this.metrics.beginFrame();
         this.cameraShakeTime = Math.max(0, this.cameraShakeTime - deltaTime);
         if (this.cameraShakeTime === 0) this.cameraShakeStrength = 0;
         this.elapsedTime += deltaTime;
         this.movePlayer(deltaTime);
         this.render();
+        this.metrics.endFrame(frameStart);
+    }
+
+    getPerformanceMetrics() {
+        return this.metrics.snapshot({
+            sceneId: this.currentSceneId,
+            entities: this.enemies.length + this.pickups.length + this.upgrades.length
+                + this.switches.length + this.doors.length + this.checkpoints.length
+        });
     }
 
     movePlayer(deltaTime) {
