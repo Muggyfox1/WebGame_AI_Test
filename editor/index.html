@@ -38,6 +38,11 @@
 
           <section class="toolbox">
             <h2>Tools</h2>
+            <label class="search-field" for="object-search">
+              Find in room
+              <input id="object-search" type="search" placeholder="Search objects, IDs, abilities..." autocomplete="off" />
+            </label>
+            <div id="object-search-results" class="object-search-results" aria-live="polite"></div>
             <div class="tool-actions" role="toolbar" aria-label="Editor tools">
               <button type="button" class="tool-button active" data-tool="select" aria-pressed="true">Select</button>
               <button type="button" class="tool-button" data-tool="wall" aria-pressed="false">Wall</button>
@@ -56,6 +61,7 @@
               Active tool <strong id="active-tool-name">Select</strong>
             </p>
             <p id="tool-hint" class="tool-hint">Select an object on the room canvas.</p>
+            <button id="focus-mode-button" type="button" class="secondary-button">Focus canvas</button>
           </section>
         </aside>
 
@@ -205,6 +211,14 @@
 
           <section class="property-inspector" aria-live="polite">
             <h3 id="selected-object-name">No object selected</h3>
+            <details class="inspector-details" open>
+              <summary>Gizmos & view</summary>
+              <div class="gizmo-controls">
+                <label><input id="gizmo-grid" type="checkbox" checked /> Grid</label>
+                <label><input id="gizmo-labels" type="checkbox" checked /> Labels</label>
+                <label><input id="gizmo-snap" type="checkbox" checked /> Snap to tiles</label>
+              </div>
+            </details>
             <form id="property-form" class="property-form" hidden>
               <label data-property-group="position">
                 X
@@ -295,6 +309,15 @@
               <button type="submit">Apply properties</button>
             </form>
           </section>
+          <details class="inspector-details metrics-details" open>
+            <summary>Performance</summary>
+            <div class="metrics-grid">
+              <span>Editor FPS <strong id="editor-metric-fps">0</strong></span>
+              <span>Render <strong id="editor-metric-frame">0 ms</strong></span>
+              <span>Objects <strong id="editor-metric-objects">0</strong></span>
+              <span>Canvas <strong id="editor-metric-canvas">0 × 0</strong></span>
+            </div>
+          </details>
 
         </aside>
       </div>

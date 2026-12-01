@@ -55,6 +55,28 @@
             flex-direction: column;
             gap: 12px;
         }
+        .metrics-panel {
+            padding: 12px;
+            border: 1px solid #293e50;
+            border-radius: 12px;
+            background: #101b29;
+        }
+        .metrics-panel summary {
+            cursor: pointer;
+            color: #b9d1d6;
+            font-size: 0.8rem;
+            font-weight: 700;
+        }
+        .runtime-metrics {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 7px;
+            margin-top: 10px;
+            color: #91aeb8;
+            font-size: 0.72rem;
+        }
+        .runtime-metrics span { display: flex; justify-content: space-between; gap: 6px; }
+        .runtime-metrics strong { color: #bde8df; font-variant-numeric: tabular-nums; }
         .game-sidebar .controls {
             display: grid;
             grid-template-columns: 1fr;
@@ -558,6 +580,18 @@
         const touchInput = new TouchInput(document.getElementById('touch-controls'));
         engine.setTouchInput(touchInput);
         gameSidebar.append(document.querySelector('.engine-header .controls'));
+        const metricsPanel = document.createElement('details');
+        metricsPanel.className = 'metrics-panel';
+        metricsPanel.open = true;
+        metricsPanel.innerHTML = `
+            <summary>Performance metrics</summary>
+            <div class="runtime-metrics">
+                <span>FPS <strong id="runtime-metric-fps">0</strong></span>
+                <span>Frame <strong id="runtime-metric-frame">0 ms</strong></span>
+                <span>Entities <strong id="runtime-metric-entities">0</strong></span>
+                <span>Scene <strong id="runtime-metric-scene">-</strong></span>
+            </div>`;
+        gameSidebar.append(metricsPanel);
         gameSurface.append(settingsPanel, status);
         const touchCapable = window.matchMedia?.('(pointer: coarse)').matches
             || window.matchMedia?.('(max-width: 760px)').matches;
@@ -622,6 +656,16 @@
         function showStatus(message) {
             status.textContent = message;
         }
+
+        function updateRuntimeMetrics() {
+            const metrics = engine.getPerformanceMetrics();
+            document.getElementById('runtime-metric-fps').textContent = metrics.fps.toFixed(0);
+            document.getElementById('runtime-metric-frame').textContent = `${metrics.frameMs.toFixed(1)} ms`;
+            document.getElementById('runtime-metric-entities').textContent = String(metrics.entities || 0);
+            document.getElementById('runtime-metric-scene').textContent = metrics.sceneId || '-';
+        }
+
+        window.setInterval(updateRuntimeMetrics, 500);
 
         function renderKeyBindings() {
             keyBindingGrid.replaceChildren();

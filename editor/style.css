@@ -202,6 +202,24 @@ summary:hover { background: #172635; }
   border-top: 1px solid #253a4a;
 }
 
+.search-field { margin-top: 2px; }
+.search-field input { min-height: 32px; }
+.object-search-results {
+  display: grid;
+  max-height: 150px;
+  gap: 4px;
+  overflow: auto;
+}
+.object-search-results:empty { display: none; }
+.object-search-results button {
+  min-height: 28px;
+  padding: 4px 7px;
+  border-color: #294354;
+  text-align: left;
+  font-size: 0.72rem;
+}
+.object-search-results button strong { color: #7edbc9; }
+
 .tool-actions {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -675,6 +693,42 @@ canvas {
   border-radius: 7px;
   background: #0f1b27;
 }
+
+.inspector-details {
+  overflow: hidden;
+  border: 1px solid #263b4b;
+  border-radius: 6px;
+  background: #0c1722;
+}
+.inspector-details summary { padding: 7px 8px; font-size: 0.75rem; }
+.gizmo-controls {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+  padding: 0 8px 8px;
+}
+.gizmo-controls label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.7rem;
+}
+.gizmo-controls input { width: auto; min-height: auto; }
+.metrics-details { padding: 0; }
+.metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
+  padding: 8px;
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+.metrics-grid span { display: flex; justify-content: space-between; gap: 6px; }
+.metrics-grid strong { color: #bde8df; font-variant-numeric: tabular-nums; }
+
+.editor-root.focus-mode .layout { grid-template-columns: minmax(0, 1fr); }
+.editor-root.focus-mode .left,
+.editor-root.focus-mode .right { display: none; }
 
 .property-inspector h3 {
   margin: 0;
