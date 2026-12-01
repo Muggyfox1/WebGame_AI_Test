@@ -1,0 +1,393 @@
+        html, body {
+            height: 100%;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            font-family: Arial, sans-serif;
+            background: #09121e;
+            color: #d7e9ec;
+        }
+        .app-shell {
+            min-height: 100vh;
+            background: radial-gradient(ellipse at 50% 0%, #17283a 0%, #09121e 64%);
+            padding: 28px 32px 40px;
+            box-sizing: border-box;
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+        .engine-header {
+            display: none;
+        }
+        h1 {
+            margin: 0 0 8px;
+            font-size: 1.65rem;
+            letter-spacing: 0.06em;
+        }
+        p {
+            margin: 0;
+            color: #91aeb8;
+            line-height: 1.5;
+        }
+        .controls {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .play-layout {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) 220px;
+            gap: 16px;
+            align-items: start;
+        }
+        .game-sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .metrics-panel {
+            padding: 12px;
+            border: 1px solid #293e50;
+            border-radius: 12px;
+            background: #101b29;
+        }
+        .metrics-panel summary {
+            cursor: pointer;
+            color: #b9d1d6;
+            font-size: 0.8rem;
+            font-weight: 700;
+        }
+        .runtime-metrics {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 7px;
+            margin-top: 10px;
+            color: #91aeb8;
+            font-size: 0.72rem;
+        }
+        .runtime-metrics span { display: flex; justify-content: space-between; gap: 6px; }
+        .runtime-metrics strong { color: #bde8df; font-variant-numeric: tabular-nums; }
+        .game-sidebar .controls {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 8px;
+            padding: 12px;
+            border: 1px solid #293e50;
+            border-radius: 12px;
+            background: #101b29;
+        }
+        .game-sidebar .controls button,
+        .game-sidebar .controls label,
+        .game-sidebar .controls .nav-link {
+            text-align: center;
+        }
+        .controls button,
+        .controls label,
+        .controls .nav-link {
+            border: 0;
+            border-radius: 999px;
+            padding: 10px 16px;
+            font-weight: 600;
+            cursor: pointer;
+            background: #176f70;
+            color: #fff;
+            text-decoration: none;
+            display: inline-block;
+            font-size: 0.82rem;
+        }
+        .controls button:hover,
+        .controls label:hover,
+        .controls .nav-link:hover,
+        .json-input-panel button:hover { background: #238888; }
+        .controls input[type="file"] {
+            display: none;
+        }
+        .game-surface {
+            position: relative;
+            min-width: 0;
+        }
+        .canvas-frame {
+            border-radius: 12px;
+            border: 1px solid #324c5d;
+            background: #0d1926;
+            padding: 14px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.32);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 180px;
+            overflow: hidden;
+        }
+        .game-surface:fullscreen {
+            width: 100vw;
+            height: 100vh;
+            background: #09121e;
+        }
+        .game-surface:fullscreen .canvas-frame {
+            width: 100%;
+            height: 100%;
+            padding: 0;
+            border: 0;
+            border-radius: 0;
+            box-shadow: none;
+        }
+        .surface-controls {
+            position: absolute;
+            z-index: 3;
+            top: 12px;
+            right: 12px;
+            display: flex;
+            gap: 8px;
+        }
+        .surface-controls #pause-game {
+            background: rgba(23, 111, 112, 0.94);
+        }
+        .surface-controls button {
+            border: 1px solid #47717b;
+            border-radius: 999px;
+            padding: 8px 12px;
+            background: rgba(8, 17, 28, 0.82);
+            color: #fff;
+            font-weight: 700;
+            cursor: pointer;
+        }
+        .game-surface:not(:fullscreen) .surface-controls .exit-fullscreen {
+            display: none;
+        }
+        canvas {
+            display: block;
+            flex: 0 0 auto;
+            background: #101b2a;
+            border-radius: 5px;
+            image-rendering: pixelated;
+        }
+        .json-input-panel {
+            margin-top: 16px;
+            padding: 16px;
+            background: #101b29;
+            border: 1px solid #293e50;
+            border-radius: 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            display: none;
+        }
+        .json-input-panel label {
+            font-weight: 600;
+            color: #d7e9ec;
+        }
+        .json-input-panel textarea {
+            width: 100%;
+            border: 1px solid #385064;
+            border-radius: 8px;
+            padding: 10px;
+            font: inherit;
+            min-height: 140px;
+            resize: vertical;
+            background: #0a1420;
+            color: #d7e9ec;
+        }
+        .json-input-panel button {
+            align-self: flex-start;
+            border: 0;
+            border-radius: 999px;
+            padding: 10px 16px;
+            font-weight: 600;
+            cursor: pointer;
+            background: #176f70;
+            color: #fff;
+        }
+        .status-panel {
+            margin-top: 16px;
+            padding: 12px 16px;
+            background: #101b29;
+            border: 1px solid #293e50;
+            border-radius: 10px;
+            color: #b6cbd0;
+            min-height: 24px;
+            position: absolute;
+            z-index: 3;
+            left: 16px;
+            right: 16px;
+            bottom: 12px;
+            margin: 0;
+            pointer-events: none;
+            background: rgba(16, 27, 41, 0.84);
+        }
+        #settings-panel {
+            position: absolute;
+            z-index: 4;
+            inset: 56px 16px auto;
+            max-height: calc(100% - 72px);
+            overflow: auto;
+            padding: 12px;
+            border: 1px solid #47717b;
+            border-radius: 12px;
+            background: rgba(9, 18, 30, 0.96);
+            box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+        }
+        .controls-help {
+            display: none;
+            margin: 0 0 14px;
+            color: #8eaab3;
+            font: 12px/1.6 monospace;
+            text-align: right;
+        }
+        .key-binding-panel {
+            margin: 0 0 14px;
+            padding: 12px 16px;
+            border: 1px solid #293e50;
+            border-radius: 10px;
+            background: #101b29;
+        }
+        .key-binding-panel summary {
+            color: #d7e9ec;
+            cursor: pointer;
+            font-weight: 600;
+        }
+        .key-binding-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+            gap: 8px 16px;
+            margin-top: 12px;
+        }
+        .key-binding-grid label {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            color: #b6cbd0;
+            font-size: 0.85rem;
+        }
+        .key-binding-grid input {
+            width: 92px;
+            padding: 6px 8px;
+            border: 1px solid #385064;
+            border-radius: 6px;
+            background: #0a1420;
+            color: #d7fff1;
+            font: 12px monospace;
+            text-align: center;
+        }
+        .touch-controls {
+            display: none;
+            justify-content: space-between;
+            align-items: center;
+            gap: 20px;
+            padding: 18px max(12px, env(safe-area-inset-left)) max(18px, env(safe-area-inset-bottom));
+            user-select: none;
+            touch-action: none;
+        }
+        .game-surface:fullscreen[data-touch-capable="true"] .touch-controls {
+            display: flex;
+            position: absolute;
+            z-index: 2;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            pointer-events: none;
+        }
+        .game-surface:fullscreen[data-touch-capable="true"] .touch-controls > * {
+            pointer-events: auto;
+        }
+        .touch-joystick {
+            width: 112px;
+            height: 112px;
+            border: 1px solid #47717b;
+            border-radius: 50%;
+            background: rgba(24, 67, 78, 0.68);
+            position: relative;
+            touch-action: none;
+        }
+        .touch-stick {
+            position: absolute;
+            width: 54px;
+            height: 54px;
+            left: 29px;
+            top: 29px;
+            border-radius: 50%;
+            background: #76d8c3;
+            pointer-events: none;
+            transition: transform 80ms ease-out;
+        }
+        .touch-actions {
+            display: grid;
+            grid-template-columns: repeat(3, 58px);
+            gap: 10px;
+        }
+        .touch-actions button {
+            width: 58px;
+            height: 58px;
+            border: 1px solid #47717b;
+            border-radius: 50%;
+            background: #176f70;
+            color: #fff;
+            font-weight: 700;
+            touch-action: none;
+        }
+        @media (pointer: coarse), (max-width: 760px) {
+            .touch-controls { display: flex; }
+            .app-shell { padding: 16px 12px max(20px, env(safe-area-inset-bottom)); }
+            .controls-help, .json-input-panel { display: none; }
+            .canvas-frame { padding: 6px; }
+        }
+        @media (pointer: coarse) and (orientation: landscape) and (max-width: 900px) {
+            .game-surface {
+                display: grid;
+                grid-template-columns: minmax(132px, auto) minmax(0, 1fr) minmax(154px, auto);
+                grid-template-rows: minmax(0, 1fr);
+                align-items: stretch;
+                gap: 10px;
+            }
+            .canvas-frame {
+                grid-column: 2;
+                grid-row: 1;
+                min-height: 0;
+            }
+            .touch-controls {
+                display: contents;
+            }
+            .touch-joystick {
+                grid-column: 1;
+                grid-row: 1;
+                align-self: center;
+                justify-self: center;
+            }
+            .touch-actions {
+                grid-column: 3;
+                grid-row: 1;
+                align-self: center;
+                justify-self: center;
+            }
+            .touch-actions {
+                grid-template-columns: repeat(2, 58px);
+            }
+            .game-surface:fullscreen {
+                grid-template-columns: minmax(132px, auto) minmax(0, 1fr) minmax(154px, auto);
+                grid-template-rows: minmax(0, 1fr);
+            }
+            .game-surface:fullscreen .canvas-frame {
+                width: auto;
+                height: 100%;
+            }
+            .game-surface:fullscreen[data-touch-capable="true"] .touch-controls {
+                display: contents;
+                position: static;
+            }
+        }
+        @media (max-width: 760px) {
+            .play-layout {
+                grid-template-columns: 1fr;
+            }
+            .game-sidebar {
+                order: 2;
+            }
+            .game-sidebar .controls {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+            .engine-header {
+                flex-direction: column;
+                align-items: flex-start;
+            }
+        }

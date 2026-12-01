@@ -2571,22 +2571,24 @@ test('touch input is consumed by platformer actions and canvas view selection st
 
 test('engine touch controls provide in-canvas pause and phone orientation layouts', () => {
   const engineHtml = readFileSync(new URL('../engine/index.html', import.meta.url), 'utf8');
+  const engineStyles = readFileSync(new URL('../engine/style.css', import.meta.url), 'utf8');
+  const engineApp = readFileSync(new URL('../engine/app.js', import.meta.url), 'utf8');
   assert.match(
     engineHtml,
     /<div class="surface-controls"[^>]*>[\s\S]*id="pause-game"[^>]*>Pause<\/button>/
   );
   assert.match(
-    engineHtml,
+    engineStyles,
     /@media \(pointer: coarse\) and \(orientation: landscape\) and \(max-width: 900px\)/
   );
   assert.match(
-    engineHtml,
+    engineStyles,
     /grid-template-columns: minmax\(132px, auto\) minmax\(0, 1fr\) minmax\(154px, auto\);/
   );
-  assert.match(engineHtml, /\.touch-controls \{[\s\S]*display: contents;/);
-  assert.match(engineHtml, /\.touch-joystick \{[\s\S]*grid-column: 1;/);
-  assert.match(engineHtml, /\.touch-actions \{[\s\S]*grid-column: 3;/);
-  assert.match(engineHtml, /const landscapeTouchLayout = touchCapable/);
+  assert.match(engineStyles, /\.touch-controls \{[\s\S]*display: contents;/);
+  assert.match(engineStyles, /\.touch-joystick \{[\s\S]*grid-column: 1;/);
+  assert.match(engineStyles, /\.touch-actions \{[\s\S]*grid-column: 3;/);
+  assert.match(engineApp, /const landscapeTouchLayout = touchCapable/);
 });
 
 test('PWA precache includes every engine runtime module import', () => {

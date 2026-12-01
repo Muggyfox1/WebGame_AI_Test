@@ -15,6 +15,12 @@ import {
 } from './toolConfig.js';
 import { buildRoomGraph, layoutRoomGraph } from './worldGraph.js';
 import { createPerformanceMetrics, formatPerformanceMetric } from '../shared/performanceMetrics.js';
+import { renderCurrentLevel as renderEditorCanvas } from './canvasRenderer.js';
+import {
+  finishGraphDrag as finishEditorGraphDrag,
+  handleGraphPointerMove as handleEditorGraphPointerMove,
+  renderWorldGraph as renderEditorWorldGraph
+} from './worldGraphRenderer.js';
 
 const DRAFT_KEY = 'editor-created-level';
 const PLAYTEST_KEY = 'editor-playtest-level';
@@ -174,211 +180,15 @@ export default class Editor {
   }
 
   renderWorldGraph() {
-    const svg = document.getElementById('world-graph');
-    if (!svg || !this.currentProject) return;
-    const namespace = 'http://www.w3.org/2000/svg';
-    const createSvgElement = (tag, attributes = {}) => {
-      const element = document.createElementNS(namespace, tag);
-      Object.entries(attributes).forEach(([name, value]) => element.setAttribute(name, String(value)));
-      return element;
-    };
-    const graph = buildRoomGraph(this.getProjectData(), this.currentSceneId);
-    const { positions, width, height, nodeWidth, nodeHeight } = layoutRoomGraph(graph.rooms, this.graphPositions);
-    this.graphLayoutSize = { width, height };
-    svg.replaceChildren();
-    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
-    svg.setAttribute('width', String(width));
-    svg.setAttribute('height', String(height));
-
-    const defs = createSvgElement('defs');
-    [['door', '#52d6bd'], ['transition', '#e8ad56']].forEach(([type, color]) => {
-      const marker = createSvgElement('marker', {
-        id: `world-graph-arrow-${type}`,
-        viewBox: '0 0 10 10',
-        refX: '8',
-        refY: '5',
-        markerWidth: '7',
-        markerHeight: '7',
-        orient: 'auto-start-reverse'
-      });
-      marker.append(createSvgElement('path', { d: 'M 0 0 L 10 5 L 0 10 z', fill: color }));
-      defs.append(marker);
-    });
-    svg.append(defs);
-
-    const parallelCounts = new Map();
-    graph.edges.forEach((edge) => {
-      const key = `${edge.source}\u0000${edge.target}`;
-      parallelCounts.set(key, (parallelCounts.get(key) || 0) + 1);
-    });
-    const parallelIndices = new Map();
-    const edgesGroup = createSvgElement('g', { class: 'world-graph-edges' });
-    graph.edges.forEach((edge, index) => {
-      const source = positions.get(edge.source);
-      const target = positions.get(edge.target);
-      if (!source || !target) return;
-      const pairKey = `${edge.source}\u0000${edge.target}`;
-      const parallelIndex = parallelIndices.get(pairKey) || 0;
-      parallelIndices.set(pairKey, parallelIndex + 1);
-      const offset = (parallelIndex - (parallelCounts.get(pairKey) - 1) / 2) * 22;
-      const sourceCenterX = source.x + nodeWidth / 2;
-      const targetCenterX = target.x + nodeWidth / 2;
-      const sourceCenterY = source.y + nodeHeight / 2;
-      const targetCenterY = target.y + nodeHeight / 2;
-      let start;
-      let end;
-      let controlOffset;
-      if (source.x !== target.x) {
-        const direction = targetCenterX > sourceCenterX ? 1 : -1;
-        start = { x: sourceCenterX + direction * nodeWidth / 2, y: sourceCenterY };
-        end = { x: targetCenterX - direction * nodeWidth / 2, y: targetCenterY };
-        controlOffset = Math.max(55, Math.abs(end.x - start.x) * 0.42);
-        const path = createSvgElement('path', {
-          d: `M ${start.x} ${start.y} C ${start.x + direction * controlOffset} ${start.y + offset}, ${end.x - direction * controlOffset} ${end.y + offset}, ${end.x} ${end.y}`,
-          class: `graph-edge graph-edge-${edge.type}`,
-          'marker-end': `url(#world-graph-arrow-${edge.type})`
-        });
-        edgesGroup.append(path);
-        const label = createSvgElement('text', {
-          x: (start.x + end.x) / 2,
-          y: (start.y + end.y) / 2 + offset - 9 - (index % 2) * 13,
-          class: 'graph-edge-label',
-          'text-anchor': 'middle'
-        });
-        label.textContent = edge.label;
-        edgesGroup.append(label);
-      } else {
-        const direction = targetCenterY > sourceCenterY ? 1 : -1;
-        start = { x: sourceCenterX, y: sourceCenterY + direction * nodeHeight / 2 };
-        end = { x: targetCenterX, y: targetCenterY - direction * nodeHeight / 2 };
-        const side = parallelIndex % 2 ? 1 : -1;
-        const bend = 70 + (index % 3) * 24;
-        const path = createSvgElement('path', {
-          d: `M ${start.x} ${start.y} C ${start.x + side * (bend + offset)} ${start.y + direction * 30}, ${end.x + side * (bend + offset)} ${end.y - direction * 30}, ${end.x} ${end.y}`,
-          class: `graph-edge graph-edge-${edge.type}`,
-          'marker-end': `url(#world-graph-arrow-${edge.type})`
-        });
-        edgesGroup.append(path);
-        const label = createSvgElement('text', {
-          x: sourceCenterX + side * (bend + offset + 6),
-          y: (start.y + end.y) / 2,
-          class: 'graph-edge-label',
-          'text-anchor': side > 0 ? 'start' : 'end'
-        });
-        label.textContent = edge.label;
-        edgesGroup.append(label);
-      }
-    });
-    svg.append(edgesGroup);
-
-    const roomsGroup = createSvgElement('g', { class: 'world-graph-rooms' });
-    graph.rooms.forEach((room) => {
-      const position = positions.get(room.id);
-      const group = createSvgElement('g', {
-        class: `graph-room${room.isCurrent ? ' current' : ''}${room.isStart ? ' start' : ''}`,
-        role: 'button',
-        tabindex: '0',
-        'aria-label': `Edit room ${room.name}${room.isStart ? ', world start' : ''}${room.isCurrent ? ', currently open' : ''}`
-      });
-      group.append(createSvgElement('rect', {
-        x: position.x,
-        y: position.y,
-        width: nodeWidth,
-        height: nodeHeight,
-        rx: '10',
-        class: 'graph-room-card'
-      }));
-      const title = createSvgElement('text', {
-        x: position.x + 14,
-        y: position.y + 26,
-        class: 'graph-room-title'
-      });
-      title.textContent = room.name;
-      group.append(title);
-      const badges = [
-        room.isStart ? 'WORLD START' : '',
-        room.isCurrent ? 'CURRENT ROOM' : ''
-      ].filter(Boolean).join(' · ');
-      const meta = createSvgElement('text', {
-        x: position.x + 14,
-        y: position.y + 48,
-        class: 'graph-room-meta'
-      });
-      meta.textContent = badges || room.id;
-      group.append(meta);
-      const entryLabel = room.entryPoints.map((entryPoint) => entryPoint.name || entryPoint.id).join(' · ');
-      const entries = createSvgElement('text', {
-        x: position.x + 14,
-        y: position.y + 72,
-        class: 'graph-room-entries'
-      });
-      entries.textContent = entryLabel || 'No entry points';
-      group.append(entries);
-      const id = createSvgElement('text', {
-        x: position.x + 14,
-        y: position.y + 98,
-        class: 'graph-room-id'
-      });
-      id.textContent = room.id;
-      group.append(id);
-      const openRoom = () => {
-        if (Date.now() < this.graphSuppressClickUntil) return;
-        this.switchScene(room.id);
-        this.showWorkspace('scene');
-      };
-      group.addEventListener('click', openRoom);
-      group.addEventListener('pointerdown', (event) => {
-        if (event.button !== 0) return;
-        const svgRect = svg.getBoundingClientRect();
-        if (!svgRect.width || !svgRect.height) return;
-        event.preventDefault();
-        event.stopPropagation();
-        svg.setPointerCapture?.(event.pointerId);
-        this.graphDrag = {
-          sceneId: room.id,
-          pointerId: event.pointerId,
-          startClientX: event.clientX,
-          startClientY: event.clientY,
-          startX: position.x,
-          startY: position.y,
-          scaleX: this.graphLayoutSize.width / svgRect.width,
-          scaleY: this.graphLayoutSize.height / svgRect.height,
-          moved: false
-        };
-      });
-      group.addEventListener('keydown', (event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          openRoom();
-        }
-      });
-      roomsGroup.append(group);
-    });
-    svg.append(roomsGroup);
+    return renderEditorWorldGraph.call(this);
   }
 
   handleGraphPointerMove(event) {
-    const drag = this.graphDrag;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    const svg = document.getElementById('world-graph');
-    const rect = svg?.getBoundingClientRect();
-    if (!svg || !rect?.width || !rect.height) return;
-    const deltaX = (event.clientX - drag.startClientX) * drag.scaleX;
-    const deltaY = (event.clientY - drag.startClientY) * drag.scaleY;
-    if (!drag.moved && Math.hypot(deltaX, deltaY) < 5) return;
-    drag.moved = true;
-    this.graphPositions.set(drag.sceneId, {
-      x: Math.max(35, drag.startX + deltaX),
-      y: Math.max(35, drag.startY + deltaY)
-    });
-    this.graphSuppressClickUntil = Date.now() + 100;
-    this.renderWorldGraph();
+    return handleEditorGraphPointerMove.call(this, event);
   }
 
   finishGraphDrag(event) {
-    if (!this.graphDrag || (event && event.pointerId !== this.graphDrag.pointerId)) return;
-    if (this.graphDrag.moved) this.graphSuppressClickUntil = Date.now() + 100;
-    this.graphDrag = null;
+    return finishEditorGraphDrag.call(this, event);
   }
 
   handleHistoryShortcut(event) {
@@ -1396,106 +1206,7 @@ export default class Editor {
   }
 
   renderCurrentLevel() {
-    if (!this.canvas || !this.context || !this.currentLevel) return;
-    this.metrics ||= createPerformanceMetrics('editor');
-    const frameStart = this.metrics.beginFrame();
-    const { viewport, player, goal, obstacles, palette, tiles } = this.currentLevel;
-    this.canvas.width = viewport.width;
-    this.canvas.height = viewport.height;
-    this.context = this.canvas.getContext('2d');
-    this.context.clearRect(0, 0, viewport.width, viewport.height);
-    this.context.fillStyle = palette.background;
-    this.context.fillRect(0, 0, viewport.width, viewport.height);
-    this.context.strokeStyle = palette.border;
-    this.context.strokeRect(0.5, 0.5, viewport.width - 1, viewport.height - 1);
-    if (this.gizmos?.grid !== false) for (let x = 0; x <= tiles.width; x += 1) {
-      this.context.beginPath();
-      this.context.moveTo(x * tiles.size, 0);
-      this.context.lineTo(x * tiles.size, viewport.height);
-      this.context.stroke();
-    }
-    if (this.gizmos?.grid !== false) for (let y = 0; y <= tiles.height; y += 1) {
-      this.context.beginPath();
-      this.context.moveTo(0, y * tiles.size);
-      this.context.lineTo(viewport.width, y * tiles.size);
-      this.context.stroke();
-    }
-    obstacles.forEach((obstacle) => {
-      this.context.fillStyle = obstacle.color || palette.wall;
-      this.context.fillRect(obstacle.x, obstacle.y, obstacle.width, obstacle.height);
-    });
-    const drawEntity = (entity, color, label, detailColor = '#f5f7fa') => {
-      this.context.fillStyle = entity.color || color;
-      this.context.fillRect(entity.x, entity.y, entity.width, entity.height);
-      this.context.strokeStyle = detailColor;
-      this.context.lineWidth = 2;
-      this.context.strokeRect(entity.x + 2, entity.y + 2, Math.max(1, entity.width - 4), Math.max(1, entity.height - 4));
-      if (this.gizmos?.labels !== false && entity.width >= 18 && entity.height >= 18) {
-        this.context.fillStyle = detailColor;
-        this.context.font = 'bold 9px monospace';
-        this.context.textAlign = 'center';
-        this.context.textBaseline = 'middle';
-        this.context.fillText(label, entity.x + entity.width / 2, entity.y + entity.height / 2);
-        this.context.textAlign = 'start';
-        this.context.textBaseline = 'alphabetic';
-      }
-      this.context.lineWidth = 1;
-    };
-    drawEntity(goal, '#f59e0b', 'EXIT', '#fff0bd');
-    const entities = this.currentLevel.entities || {};
-    (entities.pickups || []).forEach((pickup) => {
-      drawEntity(pickup, '#27a978', '+', '#d2ffea');
-    });
-    (entities.upgrades || []).forEach((upgrade) => {
-      drawEntity(upgrade, '#e67e32', 'UP', '#fff0bd');
-    });
-    (entities.enemies || []).forEach((enemy) => {
-      drawEntity(enemy, '#ef5b5b', 'EN', '#ffe1dc');
-    });
-    (entities.switches || []).forEach((item) => {
-      drawEntity(item, '#7058d6', 'SW', '#e3dcff');
-    });
-    (entities.doors || []).forEach((door) => {
-      drawEntity(door, '#8a5b3e', door.requiresSwitchId ? 'LOCK' : 'DOOR', '#ffe2b7');
-    });
-    (entities.interactables || []).forEach((item) => {
-      drawEntity(item, '#4b98a8', item.type === 'terminal' ? 'TERM' : 'SIGN', '#d7fff1');
-    });
-    (entities.checkpoints || []).forEach((item) => {
-      drawEntity(item, '#58c995', 'SAVE', '#d7fff1');
-    });
-    (entities.hazards || []).forEach((item) => {
-      drawEntity(item, '#ef5b5b', item.type === 'spikes' ? 'SPIKE' : item.type.toUpperCase(), '#ffe1dc');
-    });
-    const activeScene = this.getCurrentScene();
-    if (this.gizmos?.labels === false) {
-      this.context.fillStyle = player.color;
-      this.context.fillRect(player.x, player.y, player.size, player.size);
-    }
-    if (this.gizmos?.labels !== false) (activeScene?.entryPoints || []).forEach((entryPoint) => {
-      this.context.fillStyle = entryPoint.id === this.currentEntryPointId ? '#78e8d0' : '#a9c5ff';
-      this.context.fillRect(entryPoint.x + 2, entryPoint.y - 7, 8, 8);
-      this.context.fillStyle = '#e6f4f8';
-      this.context.font = 'bold 9px monospace';
-      this.context.fillText(entryPoint.name || entryPoint.id, entryPoint.x + 13, entryPoint.y);
-    });
-    this.context.fillStyle = player.color;
-    this.context.fillRect(player.x, player.y, player.size, player.size);
-
-    const selected = this.getSelectedObject();
-    if (selected) {
-      const rectangle = this.selectedObject.type === 'player'
-        ? { x: selected.x, y: selected.y, width: selected.size, height: selected.size }
-        : selected;
-      this.context.save();
-      this.context.strokeStyle = '#0f766e';
-      this.context.lineWidth = 2;
-      this.context.setLineDash([4, 3]);
-      this.context.strokeRect(rectangle.x + 1, rectangle.y + 1, rectangle.width - 2, rectangle.height - 2);
-      this.context.restore();
-    }
-    this.metrics.endFrame(frameStart);
-    this.updateMetricsUi();
+    return renderEditorCanvas.call(this);
   }
 
   updateMetricsUi() {

@@ -6,7 +6,7 @@ A browser-based, data-driven canvas engine for side-scrolling metroidvanias. The
 
 Serve the workspace over local HTTP, then open `engine/index.html` (or open `index.html` and choose **Open Engine**). The sample starts automatically.
 
-The runtime is organized around native ES modules: `engine/engine.js` coordinates the simulation, `engine/controllers/` owns movement rules, `engine/platform/` adapts browser input such as touch, and `engine/rendering/` contains canvas/view helpers. Shared schemas and fixtures remain in `shared/` so authored data, editor playtests, and runtime saves keep the same contracts.
+The runtime is organized around native ES modules: `engine/app.js` owns page bootstrap and browser UI wiring, `engine/engine.js` coordinates the simulation, `engine/controllers/` owns movement rules, `engine/platform/` adapts browser input such as touch, and `engine/rendering/` contains canvas/view helpers including runtime drawing. The editor uses `editor/app.js` for page startup, `editor/editor.js` for project state and editing operations, and focused canvas/world-map renderer modules. Shared schemas and fixtures remain in `shared/` so authored data, editor playtests, and runtime saves keep the same contracts.
 
 - **Move:** Arrow keys
 - **Jump:** Space

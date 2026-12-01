@@ -327,14 +327,6 @@
       </footer>
     </div>
 
-    <script type="module">
-      import Editor from "./editor.js";
-
-      const editor = new Editor();
-      editor.init();
-    </script>
-    <script>
-      if ('serviceWorker' in navigator) navigator.serviceWorker.register('../sw.js').catch(() => {});
-    </script>
+    <script type="module" src="./app.js"></script>
   </body>
 </html>
