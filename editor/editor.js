@@ -57,6 +57,8 @@ export default class Editor {
     this.graphPositions = new Map();
     this.graphDrag = null;
     this.graphSuppressClickUntil = 0;
+    this.selectedConnection = null;
+    this.connectionDraft = null;
     this.metrics = createPerformanceMetrics('editor');
     this.metricsUiTimer = null;
     this.gizmos = { grid: true, labels: true, snap: true };
@@ -119,6 +121,17 @@ export default class Editor {
       this.graphPositions.clear();
       this.renderWorldGraph();
     });
+    document.getElementById('connection-source-scene')?.addEventListener('change', () => this.populateConnectionTargetControls());
+    document.getElementById('connection-type')?.addEventListener('change', (event) => {
+      if (this.connectionDraft) this.connectionDraft.type = event.target.value;
+      const nameField = document.getElementById('connection-name-field');
+      if (nameField) nameField.hidden = event.target.value !== 'door';
+    });
+    document.getElementById('connection-target-scene')?.addEventListener('change', () => this.populateConnectionEntrySelector());
+    document.getElementById('new-connection-button')?.addEventListener('click', () => this.startNewConnection());
+    document.getElementById('apply-connection-button')?.addEventListener('click', () => this.applyConnectionEditor());
+    document.getElementById('delete-connection-button')?.addEventListener('click', () => this.deleteSelectedConnection());
+    document.getElementById('close-connection-editor-button')?.addEventListener('click', () => this.clearSelectedConnection());
     const graphSvg = document.getElementById('world-graph');
     graphSvg?.addEventListener('pointermove', (event) => this.handleGraphPointerMove(event));
     graphSvg?.addEventListener('pointerup', (event) => this.finishGraphDrag(event));
@@ -176,7 +189,10 @@ export default class Editor {
       tab?.setAttribute('aria-selected', String(active));
       if (panel) panel.hidden = !active;
     });
-    if (name === 'world-map') this.renderWorldGraph();
+    if (name === 'world-map') {
+      this.populateConnectionEditor();
+      this.renderWorldGraph();
+    }
   }
 
   renderWorldGraph() {
@@ -189,6 +205,226 @@ export default class Editor {
 
   finishGraphDrag(event) {
     return finishEditorGraphDrag.call(this, event);
+  }
+
+  selectGraphConnection(edge) {
+    this.selectedConnection = {
+      type: edge.type,
+      source: edge.source,
+      connectionId: edge.connectionId
+    };
+    this.populateConnectionEditor();
+    this.renderWorldGraph();
+  }
+
+  clearSelectedConnection() {
+    this.selectedConnection = null;
+    this.populateConnectionEditor();
+    this.renderWorldGraph();
+  }
+
+  startNewConnection() {
+    const target = this.currentProject?.scenes.find((scene) => scene.id !== this.currentSceneId)
+      || this.currentProject?.scenes[0];
+    this.selectedConnection = null;
+    this.connectionDraft = {
+      source: this.currentSceneId || this.currentProject?.scenes[0]?.id || '',
+      type: 'door',
+      target: target?.id || ''
+    };
+    this.populateConnectionEditor();
+    document.getElementById('connection-source-scene')?.focus();
+  }
+
+  getConnectionRecord(selection = this.selectedConnection) {
+    if (!selection || !this.currentProject) return null;
+    const scene = this.currentProject.scenes.find((item) => item.id === selection.source);
+    if (!scene) return null;
+    if (selection.type === 'door') {
+      const door = scene.level.entities?.doors?.find((item) => item.id === selection.connectionId);
+      return door ? { scene, record: door } : null;
+    }
+    const transition = scene.transitions?.find((item) => item.id === selection.connectionId);
+    return transition ? { scene, record: transition } : null;
+  }
+
+  populateConnectionEditor() {
+    const editor = document.getElementById('connection-editor');
+    if (!editor || !this.currentProject) return;
+    const record = this.getConnectionRecord();
+    const draft = this.connectionDraft || {
+      source: record?.scene.id || this.selectedConnection?.source || this.currentSceneId,
+      type: record ? this.selectedConnection.type : 'door',
+      target: record?.record.targetSceneId || record?.record.action?.sceneId
+        || this.currentProject.scenes.find((scene) => scene.id !== this.currentSceneId)?.id
+        || this.currentProject.scenes[0]?.id
+    };
+    this.populateSelect(
+      document.getElementById('connection-source-scene'),
+      this.currentProject.scenes.map((scene) => [scene.id, scene.name]),
+      draft.source
+    );
+    const typeSelect = document.getElementById('connection-type');
+    if (typeSelect) typeSelect.value = draft.type;
+    const nameField = document.getElementById('connection-name-field');
+    if (nameField) nameField.hidden = draft.type !== 'door';
+    this.populateConnectionTargetControls(draft.target);
+    const name = document.getElementById('connection-name');
+    if (name) name.value = record?.record.name || '';
+    const title = document.getElementById('connection-editor-title');
+    if (title) title.textContent = record ? `Edit ${draft.type === 'door' ? 'door' : 'goal transition'}` : 'Add a room connection';
+    const help = document.getElementById('connection-editor-help');
+    if (help) help.textContent = record
+      ? `Editing ${record.scene.name} → ${this.currentProject.scenes.find((scene) => scene.id === (record.record.targetSceneId || record.record.action?.sceneId))?.name || 'missing room'}.`
+      : 'Choose rooms and a destination entry point.';
+    const deleteButton = document.getElementById('delete-connection-button');
+    if (deleteButton) deleteButton.disabled = !record;
+    editor.classList.toggle('has-selection', Boolean(record || this.connectionDraft));
+  }
+
+  populateConnectionTargetControls(selectedTargetId) {
+    const sourceId = document.getElementById('connection-source-scene')?.value || this.currentSceneId;
+    const targetSelect = document.getElementById('connection-target-scene');
+    const targetScenes = this.currentProject?.scenes.filter((scene) => scene.id !== sourceId) || [];
+    const targetId = selectedTargetId || this.getConnectionRecord()?.record.targetSceneId
+      || this.getConnectionRecord()?.record.action?.sceneId || targetScenes[0]?.id || '';
+    this.populateSelect(targetSelect, targetScenes.map((scene) => [scene.id, scene.name]), targetId);
+    this.populateConnectionEntrySelector();
+  }
+
+  populateConnectionEntrySelector() {
+    const targetId = document.getElementById('connection-target-scene')?.value;
+    const target = this.currentProject?.scenes.find((scene) => scene.id === targetId);
+    const record = this.getConnectionRecord()?.record;
+    this.populateSelect(
+      document.getElementById('connection-target-entry'),
+      target?.entryPoints.map((entryPoint) => [entryPoint.id, entryPoint.name || entryPoint.id]) || [],
+      record?.targetEntryPointId || record?.action?.entryPointId
+    );
+  }
+
+  applyConnectionEditor() {
+    if (!this.currentProject) return;
+    const sourceId = document.getElementById('connection-source-scene')?.value;
+    const type = document.getElementById('connection-type')?.value;
+    const targetSceneId = document.getElementById('connection-target-scene')?.value;
+    const targetEntryPointId = document.getElementById('connection-target-entry')?.value;
+    const name = document.getElementById('connection-name')?.value.trim() || 'Door';
+    if (!sourceId || !type || !targetSceneId || !targetEntryPointId || sourceId === targetSceneId) {
+      this.showConnectionStatus('Choose different source and destination rooms plus a destination entry.');
+      return;
+    }
+    const candidate = JSON.parse(JSON.stringify(this.getProjectData()));
+    const source = candidate.scenes.find((scene) => scene.id === sourceId);
+    const target = candidate.scenes.find((scene) => scene.id === targetSceneId);
+    if (!source || !target?.entryPoints.some((entryPoint) => entryPoint.id === targetEntryPointId)) {
+      this.showConnectionStatus('The selected destination room or entry point is invalid.');
+      return;
+    }
+    const current = this.getConnectionRecord();
+    if (current && (current.scene.id !== sourceId || this.selectedConnection.type !== type)) {
+      this.removeConnectionFromProject(candidate, this.selectedConnection);
+    }
+    const targetRecord = this.findConnectionInProject(candidate, {
+      ...this.selectedConnection,
+      source: sourceId,
+      type
+    });
+    if (targetRecord) {
+      if (type === 'door') {
+        targetRecord.record.name = name;
+        targetRecord.record.targetSceneId = targetSceneId;
+        targetRecord.record.targetEntryPointId = targetEntryPointId;
+      } else {
+        targetRecord.record.action.sceneId = targetSceneId;
+        targetRecord.record.action.entryPointId = targetEntryPointId;
+      }
+    } else {
+      const tileSize = source.level.tiles.size;
+      if (type === 'door') {
+        source.level.entities.doors.push({
+          id: this.createEntityId(source.level.entities.doors, 'door'),
+          name,
+          x: Math.max(0, source.level.viewport.width - tileSize),
+          y: Math.max(0, source.level.viewport.height - tileSize * 2),
+          width: tileSize,
+          height: Math.min(tileSize * 2, source.level.viewport.height),
+          color: '#d99b69',
+          health: 3,
+          targetSceneId,
+          targetEntryPointId
+        });
+        this.selectedConnection = {
+          type,
+          source: sourceId,
+          connectionId: source.level.entities.doors.at(-1).id
+        };
+      } else {
+        const transition = {
+          id: this.createTransitionId(source),
+          trigger: { type: 'overlap', ...source.level.goal },
+          action: { type: 'changeScene', sceneId: targetSceneId, entryPointId: targetEntryPointId }
+        };
+        source.transitions.push(transition);
+        this.selectedConnection = { type, source: sourceId, connectionId: transition.id };
+      }
+    }
+    try {
+      this.currentProject = normalizeProjectData(candidate);
+      this.currentLevel = normalizeLevelData(this.getCurrentScene().level);
+      this.connectionDraft = null;
+      this.populateSceneSelector();
+      this.populateConnectionEditor();
+      this.finishEdit(`Saved ${type === 'door' ? 'door' : 'goal transition'} connection.`);
+      this.renderWorldGraph();
+    } catch (error) {
+      this.showConnectionStatus(`Connection not saved: ${error.message}`);
+    }
+  }
+
+  findConnectionInProject(project, selection) {
+    const scene = project.scenes.find((item) => item.id === selection?.source);
+    if (!scene) return null;
+    if (selection.type === 'door') {
+      const record = scene.level.entities?.doors?.find((item) => item.id === selection.connectionId);
+      return record ? { scene, record } : null;
+    }
+    const record = scene.transitions?.find((item) => item.id === selection.connectionId);
+    return record ? { scene, record } : null;
+  }
+
+  removeConnectionFromProject(project, selection) {
+    const scene = project.scenes.find((item) => item.id === selection?.source);
+    if (!scene) return;
+    if (selection.type === 'door') {
+      scene.level.entities.doors = scene.level.entities.doors.filter((door) => door.id !== selection.connectionId);
+    } else {
+      scene.transitions = scene.transitions.filter((transition) => transition.id !== selection.connectionId);
+    }
+  }
+
+  deleteSelectedConnection() {
+    const current = this.getConnectionRecord();
+    if (!current) return;
+    const candidate = JSON.parse(JSON.stringify(this.getProjectData()));
+    this.removeConnectionFromProject(candidate, this.selectedConnection);
+    try {
+      this.currentProject = normalizeProjectData(candidate);
+      this.currentLevel = normalizeLevelData(this.getCurrentScene().level);
+      this.selectedConnection = null;
+      this.populateSceneSelector();
+      this.populateConnectionEditor();
+      this.finishEdit('Deleted room connection.');
+      this.renderWorldGraph();
+    } catch (error) {
+      this.showConnectionStatus(`Connection could not be deleted: ${error.message}`);
+    }
+  }
+
+  showConnectionStatus(message) {
+    const status = document.getElementById('connection-editor-status');
+    if (status) status.textContent = message;
+    this.showStatus(message);
   }
 
   handleHistoryShortcut(event) {
@@ -220,6 +456,8 @@ export default class Editor {
   loadLevelData(data, message = 'Level loaded.') {
     const project = normalizeProjectData(data);
     this.graphPositions.clear();
+    this.selectedConnection = null;
+    this.connectionDraft = null;
     this.currentProject = project;
     this.currentSceneId = null;
     this.currentEntryPointId = null;
@@ -231,6 +469,8 @@ export default class Editor {
   switchScene(sceneId) {
     if (!this.currentProject || sceneId === this.currentSceneId) return;
     this.activateScene(sceneId);
+    this.selectedConnection = null;
+    this.connectionDraft = null;
     const scene = this.currentProject.scenes.find((candidate) => candidate.id === sceneId);
     this.showStatus(`Editing scene "${scene.name}".`);
   }

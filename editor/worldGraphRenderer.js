@@ -10,6 +10,9 @@ export function renderWorldGraph() {
       return element;
     };
     const graph = buildRoomGraph(this.getProjectData(), this.currentSceneId);
+    const selectedConnectionKey = this.selectedConnection
+      ? `${this.selectedConnection.type}:${this.selectedConnection.source}:${this.selectedConnection.connectionId}`
+      : '';
     const { positions, width, height, nodeWidth, nodeHeight } = layoutRoomGraph(graph.rooms, this.graphPositions);
     this.graphLayoutSize = { width, height };
     svg.replaceChildren();
@@ -60,10 +63,21 @@ export function renderWorldGraph() {
         start = { x: sourceCenterX + direction * nodeWidth / 2, y: sourceCenterY };
         end = { x: targetCenterX - direction * nodeWidth / 2, y: targetCenterY };
         controlOffset = Math.max(55, Math.abs(end.x - start.x) * 0.42);
+        const connectionKey = `${edge.type}:${edge.source}:${edge.connectionId}`;
         const path = createSvgElement('path', {
           d: `M ${start.x} ${start.y} C ${start.x + direction * controlOffset} ${start.y + offset}, ${end.x - direction * controlOffset} ${end.y + offset}, ${end.x} ${end.y}`,
-          class: `graph-edge graph-edge-${edge.type}`,
-          'marker-end': `url(#world-graph-arrow-${edge.type})`
+          class: `graph-edge graph-edge-${edge.type}${connectionKey === selectedConnectionKey ? ' selected' : ''}`,
+          'marker-end': `url(#world-graph-arrow-${edge.type})`,
+          role: 'button',
+          tabindex: '0',
+          'aria-label': `Select ${edge.type} connection ${edge.label}`
+        });
+        path.addEventListener('click', () => this.selectGraphConnection(edge));
+        path.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            this.selectGraphConnection(edge);
+          }
         });
         edgesGroup.append(path);
         const label = createSvgElement('text', {
@@ -80,10 +94,21 @@ export function renderWorldGraph() {
         end = { x: targetCenterX, y: targetCenterY - direction * nodeHeight / 2 };
         const side = parallelIndex % 2 ? 1 : -1;
         const bend = 70 + (index % 3) * 24;
+        const connectionKey = `${edge.type}:${edge.source}:${edge.connectionId}`;
         const path = createSvgElement('path', {
           d: `M ${start.x} ${start.y} C ${start.x + side * (bend + offset)} ${start.y + direction * 30}, ${end.x + side * (bend + offset)} ${end.y - direction * 30}, ${end.x} ${end.y}`,
-          class: `graph-edge graph-edge-${edge.type}`,
-          'marker-end': `url(#world-graph-arrow-${edge.type})`
+          class: `graph-edge graph-edge-${edge.type}${connectionKey === selectedConnectionKey ? ' selected' : ''}`,
+          'marker-end': `url(#world-graph-arrow-${edge.type})`,
+          role: 'button',
+          tabindex: '0',
+          'aria-label': `Select ${edge.type} connection ${edge.label}`
+        });
+        path.addEventListener('click', () => this.selectGraphConnection(edge));
+        path.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            this.selectGraphConnection(edge);
+          }
         });
         edgesGroup.append(path);
         const label = createSvgElement('text', {

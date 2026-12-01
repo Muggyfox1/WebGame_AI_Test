@@ -131,6 +131,47 @@ test('world graph includes door and goal-transition room connections', () => {
     && edge.target === 'grotto' && edge.type === 'door'));
   assert.ok(graph.edges.some((edge) => edge.source === 'grotto'
     && edge.target === 'foundry' && edge.type === 'transition' && edge.label.includes('Western bulkhead')));
+  assert.ok(graph.edges.some((edge) => edge.type === 'door'
+    && edge.connectionId === 'grotto-bulkhead'));
+  assert.ok(graph.edges.some((edge) => edge.type === 'transition'
+    && edge.connectionId === 'grotto-goal-exit'));
+});
+
+test('world graph connection helpers remove only the selected authored connection', () => {
+  const project = normalizeProjectData(getSampleProjectData());
+  const editor = Object.create(Editor.prototype);
+  const door = project.scenes[0].level.entities.doors[0];
+  editor.removeConnectionFromProject(project, {
+    type: 'door',
+    source: project.scenes[0].id,
+    connectionId: door.id
+  });
+  assert.equal(project.scenes[0].level.entities.doors.some((item) => item.id === door.id), false);
+  assert.equal(project.scenes[1].level.entities.doors.length > 0, true);
+
+  const transition = {
+    id: 'transition-test',
+    trigger: { type: 'overlap', x: 0, y: 0, width: 16, height: 16 },
+    action: { type: 'changeScene', sceneId: project.scenes[1].id, entryPointId: project.scenes[1].entryPoints[0].id }
+  };
+  project.scenes[0].transitions.push(transition);
+  editor.removeConnectionFromProject(project, {
+    type: 'transition',
+    source: project.scenes[0].id,
+    connectionId: transition.id
+  });
+  assert.equal(project.scenes[0].transitions.some((item) => item.id === transition.id), false);
+});
+
+test('world map exposes accessible connection editing controls and mobile layout hooks', () => {
+  const html = readFileSync(new URL('../editor/index.html', import.meta.url), 'utf8');
+  const styles = readFileSync(new URL('../editor/style.css', import.meta.url), 'utf8');
+  assert.match(html, /id="connection-editor"/);
+  assert.match(html, /id="connection-source-scene"/);
+  assert.match(html, /id="apply-connection-button"/);
+  assert.match(html, /id="delete-connection-button"/);
+  assert.match(styles, /\.connection-editor\.has-selection/);
+  assert.match(styles, /@media \(max-width: 640px\)/);
 });
 
 test('world graph node positions can be rearranged without changing project data', () => {

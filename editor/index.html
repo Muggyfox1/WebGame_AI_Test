@@ -190,7 +190,7 @@
             <div class="world-map-heading">
               <div>
                 <h2>Room connections</h2>
-                <p>Drag rooms to rearrange this temporary view. Select a room to edit it.</p>
+                <p>Drag rooms to rearrange this temporary view. Select a connection to edit it.</p>
               </div>
               <div class="world-map-legend" aria-label="Connection types">
                 <span><i class="legend-door"></i> Door</span>
@@ -198,6 +198,33 @@
                 <button id="reset-world-map-button" type="button">Reset layout</button>
               </div>
             </div>
+            <section id="connection-editor" class="connection-editor" aria-label="Room connection editor">
+              <div class="connection-editor-heading">
+                <div>
+                  <h3 id="connection-editor-title">Add a room connection</h3>
+                  <p id="connection-editor-help">Choose rooms and a destination entry point.</p>
+                </div>
+                <button id="close-connection-editor-button" type="button" class="secondary-button">Close</button>
+              </div>
+              <div class="connection-editor-fields">
+                <label>From room <select id="connection-source-scene"></select></label>
+                <label>Connection type
+                  <select id="connection-type">
+                    <option value="door">Door</option>
+                    <option value="transition">Goal transition</option>
+                  </select>
+                </label>
+                <label>To room <select id="connection-target-scene"></select></label>
+                <label>Destination entry <select id="connection-target-entry"></select></label>
+                <label id="connection-name-field">Door name <input id="connection-name" type="text" maxlength="80" /></label>
+              </div>
+              <div class="connection-editor-actions">
+                <button id="new-connection-button" type="button" class="primary-button">New connection</button>
+                <button id="apply-connection-button" type="button" class="primary-button">Apply connection</button>
+                <button id="delete-connection-button" type="button" class="danger-button">Delete connection</button>
+              </div>
+              <p id="connection-editor-status" class="connection-editor-status" aria-live="polite"></p>
+            </section>
             <div class="world-map-canvas">
               <svg id="world-graph" class="world-graph" role="img" aria-label="Graph of connected rooms"></svg>
             </div>

@@ -18,6 +18,8 @@ export function buildRoomGraph(project, currentSceneId) {
         source: scene.id,
         target: destination.id,
         type: 'door',
+        connectionId: door.id,
+        connectionLabel: door.name || door.id,
         label: `${door.name || door.id} → ${entryPoint?.name || door.targetEntryPointId}`
       });
     });
@@ -29,6 +31,8 @@ export function buildRoomGraph(project, currentSceneId) {
         source: scene.id,
         target: destination.id,
         type: 'transition',
+        connectionId: transition.id,
+        connectionLabel: transition.id,
         label: `Goal → ${entryPoint?.name || transition.action.entryPointId}`
       });
     });
